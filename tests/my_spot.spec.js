@@ -179,4 +179,78 @@ test.describe('My Spot', () => {
     await expect(card.locator('.hs-moved')).toHaveText('MOVED');
     await expect(card.locator('.hs-ghost')).toHaveCount(1);
   });
+
+  // ── Street map + Use my location (2.59.0) ──
+  // A minimal Leaflet stand-in (the real one loads from a CDN), enough to
+  // check the wiring: a map is created and a tap places the pin.
+  const FAKE_LEAFLET = () => {
+    const layer = () => ({ addTo() { return this; }, remove() {} });
+    window.__fakeMap = null;
+    window.L = {
+      map(el) { const m = { el, handlers: {}, view: null, setView(c, z) { this.view = { c, z }; return this; }, on(ev, cb) { this.handlers[ev] = cb; return this; }, remove() {}, invalidateSize() {} }; window.__fakeMap = m; return m; },
+      tileLayer: () => layer(), marker: () => layer(), circle: () => layer(), divIcon: () => ({}),
+    };
+  };
+  function streetData() {
+    const d = todayData();
+    const f = d.festivals.find(x => x.id === 'f-today');
+    Object.assign(f, { lat: 28.5421, lng: -81.3790 });
+    return d;
+  }
+
+  test('no festival map: the street map takes a tap, and Use my location pins your position', async ({ page }) => {
+    const errors = collectPageErrors(page);
+    await page.context().grantPermissions(['geolocation']);
+    await page.context().setGeolocation({ latitude: 28.5430, longitude: -81.3801, accuracy: 25 });
+    await bootAuthedApp(page, { sessionOver: { user_metadata: { guidance: guidance(true) } }, data: streetData() });
+    await page.evaluate(FAKE_LEAFLET);
+    await page.locator('#spot-fab').click();
+    const sheet = page.locator('#spot-sheet-overlay');
+    await expect(sheet).toContainText('here’s the street map');
+    await expect.poll(() => page.evaluate(() => !!window.__fakeMap)).toBe(true);
+    expect(await page.evaluate(() => window.__fakeMap.view)).toEqual({ c: [28.5421, -81.379], z: 16 });
+    await expect(page.locator('#spot-share-btn')).toBeDisabled();
+
+    // Tap on the map.
+    await page.evaluate(() => window.__fakeMap.handlers.click({ latlng: { lat: 28.5425, lng: -81.3795 } }));
+    await expect(page.locator('#spot-geo-status')).toHaveText('Pin placed · tap again to adjust');
+    await expect(page.locator('#spot-share-btn')).toBeEnabled();
+
+    // Use my location replaces it with the device position and its accuracy.
+    await sheet.locator('text=Use my location').click();
+    await expect(page.locator('#spot-geo-status')).toHaveText('Pinned at your location · ±25 m');
+    await page.locator('#spot-share-btn').click();
+    const args = await lastCall(page, 'upsert_my_spot');
+    expect(args).toMatchObject({ p_map_kind: 'street', p_lat: 28.543, p_lng: -81.3801, p_accuracy_m: 25, p_pin_x: null, p_pin_y: null });
+    expect(errors).toEqual([]);
+  });
+
+  test('location blocked: a clear message, and describing the spot still works', async ({ page }) => {
+    await page.context().clearPermissions();
+    await bootAuthedApp(page, { sessionOver: { user_metadata: { guidance: guidance(true) } }, data: streetData() });
+    await page.evaluate(FAKE_LEAFLET);
+    // Deny in the page, the way a blocked prompt answers.
+    await page.evaluate(() => { navigator.geolocation.getCurrentPosition = (ok, fail) => fail({ code: 1, message: 'User denied Geolocation' }); });
+    await page.locator('#spot-fab').click();
+    await page.locator('#spot-sheet-overlay >> text=Use my location').click();
+    await expect(page.locator('#toast')).toContainText('Location is off for RaveFAM');
+    await page.fill('#spot-note', 'Smoking area by the side door');
+    await page.locator('#spot-share-btn').click();
+    expect(await lastCall(page, 'upsert_my_spot')).toMatchObject({ p_map_kind: 'none', p_note: 'Smoking area by the side door' });
+  });
+
+  test('a street spot shows a static street map on the Huddle card and the Your spot card', async ({ page }) => {
+    const d = huddleData();
+    Object.assign(d.raver_spots[0], { map_kind: 'street', pin_x: null, pin_y: null, lat: 28.5430, lng: -81.3801, accuracy_m: 25, user_id: TEST_UID });
+    d.huddle_messages[0].sender_id = TEST_UID;
+    d.raver_spot_shares.push({ spot_id: 's-kai', crew_id: 'c1', removed_at: null });
+    await openHuddleWith(page, d);
+    const card = page.locator('.hs-card').filter({ hasText: 'LIVE' }).first();
+    await expect(card.locator('.ms-osm')).toHaveCount(1);
+    await expect(card.locator('.ms-osm-tiles img')).toHaveCount(9);
+    expect(await card.locator('.ms-osm-tiles img').first().getAttribute('src')).toMatch(/^https:\/\/tile\.openstreetmap\.org\/17\//);
+    await expect(card.locator('.hs-acc')).toHaveText('±25 m');
+    await page.evaluate(() => { closeHuddleScreen(); switchTab('events'); return loadMySpot(true); });
+    await expect(page.locator('#rave-mode-panel .ms-live .ms-osm')).toHaveCount(1);
+  });
 });

@@ -1537,6 +1537,18 @@
   .hs-live { margin-left: auto; font-family: var(--hd-mono); font-size: 0.58rem; font-weight: 700; letter-spacing: 0.6px; color: var(--black); background: var(--neon-green); padding: 2px 6px; border-radius: 5px; }
   .hs-ended-pill { margin-left: auto; font-family: var(--hd-mono); font-size: 0.58rem; font-weight: 700; letter-spacing: 0.5px; color: var(--muted); border: 1px solid rgba(var(--white-rgb),0.2); border-radius: 5px; padding: 2px 6px; }
   .hs-map { position: relative; }
+  .ms-osm { position: relative; width: 100%; overflow: hidden; border-radius: 12px; background: #1a1d27; }
+  .ms-thumb .ms-osm { border-radius: 0; height: 100% !important; }
+  .ms-osm-tiles img { position: absolute; width: 256px; height: 256px; max-width: none; filter: invert(1) hue-rotate(180deg) brightness(0.92) contrast(0.9) saturate(0.55); }
+  .ms-osm-attr { position: absolute; right: 4px; bottom: 2px; font-size: 0.5rem; color: rgba(var(--white-rgb),0.55); }
+  .ms-thumb .ms-osm-attr { display: none; }
+  .hs-acc { position: absolute; left: 6px; top: 6px; font-family: var(--hd-mono); font-size: 0.6rem; background: rgba(var(--bg-rgb),0.8); color: #93c5fd; border-radius: 5px; padding: 1px 5px; }
+  .ms-street-host { margin-top: 8px; }
+  .ms-street-map { height: 240px; }
+  .ms-street-bar { display: flex; align-items: center; gap: 10px; margin-top: 8px; font-size: 0.74rem; color: var(--muted); flex-wrap: wrap; }
+  .ms-gps { background: rgba(59,130,246,0.12); border: 1px solid #3b82f6; color: #93c5fd; border-radius: 10px; padding: 8px 12px; font-size: 0.8rem; font-weight: 700; cursor: pointer; font-family: inherit; }
+  .ms-gps:disabled { opacity: 0.6; cursor: default; }
+  .ms-leaflet-pin { background: none; border: 0; }
   .hs-ghost { position: absolute; transform: translate(-50%,-100%); opacity: 0.35; pointer-events: none; }
   .hs-title { font-family: var(--hd-mono); font-weight: 600; font-size: 0.86rem; color: var(--neon-yellow); overflow-wrap: anywhere; }
   .hs-struck { color: var(--muted); text-decoration: line-through; }
@@ -11703,7 +11715,7 @@
 
   // App version shown in Settings — bump on every meaningful change and
   // keep in sync with the "version" field in package.json.
-  const APP_VERSION = '2.58.0';
+  const APP_VERSION = '2.59.0';
 
   // ===== SUPABASE INIT =====
   const SUPA_URL  = 'https://tvpgopciioqbqmjjjigh.supabase.co';
@@ -40782,6 +40794,11 @@
   }
 
   function mySpotPinThumbHTML(spot, f, size) {
+    if (spot.map_kind === 'street' && spot.lat != null) {
+      const me = squad.find(r => r.isYou);
+      return `<div class="ms-thumb" style="width:${size}px;height:${size}px">${osmStaticMapHTML(Number(spot.lat), Number(spot.lng), size, size, 16,
+        pinAvatarMarkerHTML(me?.avatarUrl || null, me?.gradient, me ? displayName(me) : 'You', Math.round(size * 0.24), spot.status))}</div>`;
+    }
     if (spot.map_kind !== 'festival' || !f?.mapUrl || spot.pin_x == null) {
       return `<div class="ms-thumb ms-thumb-none" style="width:${size}px;height:${size}px" aria-hidden="true">📍</div>`;
     }
@@ -40864,6 +40881,8 @@
       festId: f.id, moving: !!ms, intro: !!(opts && opts.intro),
       mode: s?.mode || 'meet',
       pin: s && s.map_kind === 'festival' && s.pin_x != null ? { x: Number(s.pin_x), y: Number(s.pin_y) } : null,
+      geo: s && s.map_kind === 'street' && s.lat != null ? { lat: Number(s.lat), lng: Number(s.lng), acc: s.accuracy_m ?? null } : null,
+      locating: false,
       note: s?.note || '', landmark: s?.landmark || '', photoUrl: s?.landmark_photo_url || null, photoBusy: false,
       meetAt: s?.meet_at || spotMeetChoices()[1].at.toISOString(),
       hereMinutes: 60,
@@ -40878,10 +40897,11 @@
   function closeSpotSheet() {
     document.getElementById('spot-sheet-overlay').classList.remove('open');
     _spotDraft = null;
+    teardownSpotStreetMap();
   }
 
   function spotCanShare(d) {
-    return !d.busy && !d.photoBusy && (d.pin || d.note.trim()) && d.crewIds.size > 0;
+    return !d.busy && !d.photoBusy && !d.locating && spotHasPlace(d) && d.crewIds.size > 0;
   }
 
   function spotShareLabel(d) {
@@ -40904,7 +40924,12 @@
           ${d.pin ? `<div style="position:absolute;left:${d.pin.x * 100}%;top:${d.pin.y * 100}%;transform:translate(-50%,-100%);pointer-events:none;">${pinAvatarMarkerHTML(me?.avatarUrl || null, me?.gradient, me ? displayName(me) : 'You', 24, d.mode === 'here' ? 'here' : 'on_way')}</div>` : ''}
           <span class="ms-map-hint">${d.pin ? 'Tap to move your pin' : 'Tap to place your pin'}</span>
         </button>`
-      : `<div class="ms-nomap">No festival map for ${escHtml(f.name)} yet, so describe the spot below.</div>`;
+      : spotStreetCenter(f, d)
+        ? `<div class="ms-nomap">No festival map for ${escHtml(f.name)}, so here’s the street map. Tap to drop your pin, or use your location.</div>
+           <div class="ms-street-host" id="spot-street-host"></div>
+           <div class="ms-street-bar"><button type="button" class="ms-gps" onclick="useSpotLocation()" ${d.locating ? 'disabled' : ''}>${d.locating ? 'Finding you…' : '◎ Use my location'}</button><span id="spot-geo-status">${escHtml(spotGeoStatus(d))}</span></div>`
+        : `<div class="ms-nomap">No festival map for ${escHtml(f.name)} yet. Use your location for a street map pin, or describe the spot below.</div>
+           <div class="ms-street-bar"><button type="button" class="ms-gps" onclick="useSpotLocation()" ${d.locating ? 'disabled' : ''}>${d.locating ? 'Finding you…' : '◎ Use my location'}</button></div>`;
     const timeBlock = d.mode === 'meet'
       ? `<div class="ms-field"><div class="ms-label">Meet at</div><div class="ms-chips">
           ${spotMeetChoices().map(c => `<button type="button" class="${Math.abs(new Date(d.meetAt) - c.at) < 60000 ? 'on' : ''}" onclick="setSpotMeet('${c.at.toISOString()}')">${escHtml(c.label)}</button>`).join('')}
@@ -40951,7 +40976,139 @@
         <button class="btn btn-ghost" style="flex:1;" onclick="closeSpotSheet()">${d.intro ? 'Not now' : 'Cancel'}</button>
         <button class="btn btn-primary" style="flex:2;" id="spot-share-btn" onclick="submitSpot()" ${spotCanShare(d) ? '' : 'disabled'}>${escHtml(spotShareLabel(d))}</button>
       </div>
-      <div class="text-hint" id="spot-share-fine" style="text-align:center;margin-top:6px">${(d.pin || d.note.trim()) ? 'One live card per crew. Moving it updates them all.' : 'Place your pin or describe the spot to share it.'}</div>`;
+      <div class="text-hint" id="spot-share-fine" style="text-align:center;margin-top:6px">${spotHasPlace(d) ? 'One live card per crew. Moving it updates them all.' : 'Place your pin or describe the spot to share it.'}</div>`;
+    mountSpotStreetMap();
+  }
+
+  // ── Street map (no festival map): Leaflet + "Use my location" ──
+  // The sheet re-renders on every change, so the Leaflet map lives in its own
+  // element that is moved back into #spot-street-host after each render
+  // instead of being rebuilt.
+  let _spotMap = null, _spotMapEl = null, _spotMapMarker = null, _spotMapCircle = null;
+
+  function spotHasPlace(d) { return !!(d.pin || d.geo || d.note.trim()); }
+
+  function spotStreetCenter(f, d) {
+    if (d.geo) return [d.geo.lat, d.geo.lng];
+    if (f.lat != null && f.lng != null) return [Number(f.lat), Number(f.lng)];
+    return null;
+  }
+
+  function spotGeoStatus(d) {
+    if (!d.geo) return 'Tap the map to place your pin';
+    return d.geo.acc != null ? `Pinned at your location · ±${d.geo.acc} m` : 'Pin placed · tap again to adjust';
+  }
+
+  function mountSpotStreetMap() {
+    const host = document.getElementById('spot-street-host');
+    const d = _spotDraft;
+    if (!host || !d) return;
+    loadLeaflet().then(() => {
+      if (typeof L === 'undefined' || _spotDraft !== d || !document.getElementById('spot-street-host')) return;
+      const f = getFestival(d.festId);
+      const center = f && spotStreetCenter(f, d);
+      if (!center) return;
+      if (!_spotMap) {
+        _spotMapEl = document.createElement('div');
+        _spotMapEl.className = 'ms-street-map citymap';
+        document.getElementById('spot-street-host').appendChild(_spotMapEl);
+        _spotMap = L.map(_spotMapEl, { zoomControl: true, attributionControl: true }).setView(center, d.geo ? 17 : 16);
+        addBasemapTiles(_spotMap);
+        _spotMap.on('click', e => {
+          if (!_spotDraft) return;
+          _spotDraft.geo = { lat: e.latlng.lat, lng: e.latlng.lng, acc: null };
+          drawSpotStreetPin();
+          onSpotInput();
+        });
+      } else {
+        document.getElementById('spot-street-host').appendChild(_spotMapEl);
+      }
+      drawSpotStreetPin();
+      setTimeout(() => _spotMap && _spotMap.invalidateSize(), 0);
+    }).catch(() => {});
+  }
+
+  function drawSpotStreetPin() {
+    const d = _spotDraft;
+    if (!_spotMap || !d) return;
+    if (_spotMapMarker) { _spotMapMarker.remove(); _spotMapMarker = null; }
+    if (_spotMapCircle) { _spotMapCircle.remove(); _spotMapCircle = null; }
+    if (d.geo) {
+      const me = squad.find(r => r.isYou);
+      const html = pinAvatarMarkerHTML(me?.avatarUrl || null, me?.gradient, me ? displayName(me) : 'You', 26, d.mode === 'here' ? 'here' : 'on_way');
+      _spotMapMarker = L.marker([d.geo.lat, d.geo.lng], { icon: L.divIcon({ html, className: 'ms-leaflet-pin', iconSize: [34, 44], iconAnchor: [17, 44] }), interactive: false }).addTo(_spotMap);
+      if (d.geo.acc) _spotMapCircle = L.circle([d.geo.lat, d.geo.lng], { radius: d.geo.acc, color: '#3b82f6', weight: 1, fillColor: '#3b82f6', fillOpacity: 0.15, interactive: false }).addTo(_spotMap);
+    }
+    const status = document.getElementById('spot-geo-status');
+    if (status) status.textContent = spotGeoStatus(d);
+  }
+
+  function teardownSpotStreetMap() {
+    if (_spotMap) _spotMap.remove();
+    _spotMap = _spotMapEl = _spotMapMarker = _spotMapCircle = null;
+  }
+
+  // One high-accuracy fix, now: native plugin on iOS (one prompt), else the browser.
+  function getSpotPosition() {
+    const opts = { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 };
+    return new Promise((resolve, reject) => {
+      if (IS_NATIVE_APP && window.Capacitor?.isPluginAvailable && window.Capacitor.isPluginAvailable('Geolocation')) {
+        window.Capacitor.Plugins.Geolocation.getCurrentPosition(opts).then(resolve, reject);
+        return;
+      }
+      if (!navigator.geolocation) { reject(new Error('unsupported')); return; }
+      navigator.geolocation.getCurrentPosition(resolve, reject, opts);
+    });
+  }
+
+  async function useSpotLocation() {
+    const d = _spotDraft;
+    if (!d || d.locating) return;
+    d.locating = true;
+    renderSpotSheet();
+    try {
+      const pos = await getSpotPosition();
+      if (_spotDraft !== d) return;
+      d.geo = { lat: pos.coords.latitude, lng: pos.coords.longitude, acc: Math.min(5000, Math.round(pos.coords.accuracy || 0)) || null };
+      d.locating = false;
+      renderSpotSheet();
+      setTimeout(() => { if (_spotMap && d.geo) _spotMap.setView([d.geo.lat, d.geo.lng], 17); }, 50);
+    } catch (err) {
+      if (_spotDraft !== d) return;
+      d.locating = false;
+      renderSpotSheet();
+      const denied = err && (err.code === 1 || /denied|permission/i.test(String(err.message || '')));
+      toastError(denied ? 'Location is off for RaveFAM. Tap the map to place your pin instead.' : 'Couldn’t find your location. Tap the map to place your pin instead.');
+    }
+  }
+
+  // Static street map for cards (no Leaflet in the Huddle): a 3×3 block of the
+  // same OSM tiles, darkened like the city map, centred on the spot.
+  function osmStaticMapHTML(lat, lng, w, h, zoom, overlay, ghost) {
+    // Laid out from the centre (calc(50% ± px)) so it stays right at any card width.
+    const n = 2 ** zoom, T = 256, cy = Math.round(h * 0.6);
+    const merc = (la, lo) => { const r = la * Math.PI / 180; return [(lo + 180) / 360 * n, (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n]; };
+    const [xf, yf] = merc(lat, lng);
+    const tx = Math.floor(xf), ty = Math.floor(yf);
+    const ox = -(xf - (tx - 1)) * T, oy = cy - (yf - (ty - 1)) * T;
+    let tiles = '';
+    for (let dy = 0; dy < 3; dy++) for (let dx = 0; dx < 3; dx++) {
+      const x = ((tx - 1 + dx) % n + n) % n, y = ty - 1 + dy;
+      if (y < 0 || y >= n) continue;
+      tiles += `<img src="https://tile.openstreetmap.org/${zoom}/${x}/${y}.png" alt="" loading="lazy" style="left:calc(50% + ${Math.round(ox + dx * T)}px);top:${Math.round(oy + dy * T)}px">`;
+    }
+    let ghostHTML = '';
+    if (ghost && ghost.lat != null && ghost.lng != null) {
+      const [gx, gy] = merc(Number(ghost.lat), Number(ghost.lng));
+      const px = (gx - xf) * T, py = cy + (gy - yf) * T;
+      if (Math.abs(px) < w / 2 - 8 && py > 8 && py < h) ghostHTML = `<div class="hs-ghost" style="left:calc(50% + ${Math.round(px)}px);top:${Math.round(py)}px;">${ghost.html}</div>`;
+    }
+    return `<div class="ms-osm" style="height:${h}px">
+      <div class="ms-osm-tiles">${tiles}</div>
+      ${ghostHTML}
+      <div style="position:absolute;left:50%;top:${cy}px;transform:translate(-50%,-100%);pointer-events:none;">${overlay}</div>
+      <span class="ms-osm-attr">© OpenStreetMap</span>
+    </div>`;
   }
 
   // Typing shouldn't re-render the sheet (it would steal focus): just the button.
@@ -40962,7 +41119,7 @@
     const btn = document.getElementById('spot-share-btn');
     if (btn) { btn.disabled = !spotCanShare(d); btn.textContent = spotShareLabel(d); }
     const fine = document.getElementById('spot-share-fine');
-    if (fine) fine.textContent = (d.pin || d.note.trim()) ? 'One live card per crew. Moving it updates them all.' : 'Place your pin or describe the spot to share it.';
+    if (fine) fine.textContent = spotHasPlace(d) ? 'One live card per crew. Moving it updates them all.' : 'Place your pin or describe the spot to share it.';
   }
   function setSpotMode(m) { if (_spotDraft) { _spotDraft.mode = m; renderSpotSheet(); } }
   function setSpotMeet(iso) { if (_spotDraft) { _spotDraft.meetAt = iso; renderSpotSheet(); } }
@@ -41028,12 +41185,16 @@
     const btn = document.getElementById('spot-share-btn');
     if (btn) { btn.disabled = true; btn.textContent = 'Sharing…'; }
     const usePin = !!(f.mapUrl && d.pin);
+    const useGeo = !usePin && !f.mapUrl && !!d.geo;
     const { error } = await sb.rpc('upsert_my_spot', {
       p_festival_id: f.id,
       p_mode: d.mode,
-      p_map_kind: usePin ? 'festival' : 'none',
+      p_map_kind: usePin ? 'festival' : useGeo ? 'street' : 'none',
       p_pin_x: usePin ? d.pin.x : null,
       p_pin_y: usePin ? d.pin.y : null,
+      p_lat: useGeo ? d.geo.lat : null,
+      p_lng: useGeo ? d.geo.lng : null,
+      p_accuracy_m: useGeo ? d.geo.acc : null,
       p_note: d.note.trim() || null,
       p_landmark: d.landmark.trim() || null,
       p_landmark_photo_url: d.photoUrl || null,
@@ -41185,6 +41346,12 @@
         ${ghost}
         <div style="position:absolute;left:${spot.pin_x * 100}%;top:${spot.pin_y * 100}%;transform:translate(-50%,-100%);pointer-events:none;">${pinAvatarMarkerHTML(avatarUrl, gradient, senderName, 20, spot.status)}</div>
       </div>`;
+    } else if (spot.map_kind === 'street' && spot.lat != null) {
+      const ghost = movedRecently && spot.prev_lat != null
+        ? { lat: spot.prev_lat, lng: spot.prev_lng, html: pinAvatarMarkerHTML(avatarUrl, gradient, senderName, 14, null) } : null;
+      map = `<div class="hs-map hs-street" aria-label="Street map at this spot">${osmStaticMapHTML(Number(spot.lat), Number(spot.lng), 280, 150, 17,
+        pinAvatarMarkerHTML(avatarUrl, gradient, senderName, 20, spot.status), ghost)}
+        ${spot.accuracy_m ? `<span class="hs-acc">±${Math.round(spot.accuracy_m)} m</span>` : ''}</div>`;
     }
     const heading = entry.heading.filter(h => h.state === 'heading');
     const arrived = entry.heading.filter(h => h.state === 'arrived');
