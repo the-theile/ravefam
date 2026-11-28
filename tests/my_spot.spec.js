@@ -3,7 +3,7 @@
 // extend_my_spot, end_my_spot) are recorded by the stub; a live spot is
 // simulated by seeding raver_spots / raver_spot_shares.
 const { test, expect } = require('@playwright/test');
-const { bootAuthedApp, seedData, collectPageErrors } = require('./helpers');
+const { bootAuthedApp, seedData, collectPageErrors, TEST_UID } = require('./helpers');
 
 const DAY = 86400000;
 const MAP = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect width="400" height="300" fill="#0b1410"/></svg>');
@@ -113,5 +113,70 @@ test.describe('My Spot', () => {
     await expect(page.locator('#spot-fab')).toHaveCount(1);
     await page.locator('#rave-mode-panel >> text=Turn off').click();
     await expect(page.locator('#spot-fab')).toHaveCount(0);
+  });
+
+  // ── Live cards in the Huddle (2.58.0) ──
+  function huddleData() {
+    const d = todayData({ map: true });
+    const soon = new Date(Date.now() + 3600000).toISOString();
+    d.huddle_rooms = [{ id: 'room-main', crew_id: 'c1', room_key: 'main', kind: 'main', name: 'Main Huddle', festival_id: null, created_by: TEST_UID, created_at: '2024-01-01T00:00:00Z' }];
+    d.huddle_messages = [
+      { id: 'hm1', room_id: 'room-main', crew_id: 'c1', sender_id: 'kai-uid', kind: 'meetup', body: 'Bass Tent rail', spot_id: 's-kai', reactions: {}, created_at: new Date(Date.now() - 600000).toISOString(), deleted_at: null, mentions: [] },
+      { id: 'hm2', room_id: 'room-main', crew_id: 'c1', sender_id: 'kai-uid', kind: 'meetup', body: 'Old spot by the bar', spot_id: 's-gone', reactions: {}, created_at: new Date(Date.now() - 900000).toISOString(), deleted_at: null, mentions: [] },
+    ];
+    d.raver_spots.push({ id: 's-kai', user_id: 'kai-uid', festival_id: 'f-today', mode: 'meet', map_kind: 'festival', pin_x: 0.3, pin_y: 0.5, note: 'Bass Tent rail', landmark: 'Big inflatable duck', status: 'on_way', meet_at: soon, expires_at: new Date(Date.now() + 7200000).toISOString(), ended_at: null });
+    return d;
+  }
+  async function openHuddleWith(page, d) {
+    await bootAuthedApp(page, { sessionOver: { user_metadata: { guidance: guidance(true) } }, data: d });
+    await page.evaluate(async () => { await openHuddle('c1'); });
+    await expect(page.locator('#huddle-screen')).toHaveClass(/open/);
+  }
+
+  test('a crewmate\'s live spot card: Heading to you, then I made it', async ({ page }) => {
+    const errors = collectPageErrors(page);
+    await openHuddleWith(page, huddleData());
+    const card = page.locator('.hs-card').filter({ hasText: 'Bass Tent rail' }).first();
+    await expect(card).toContainText('LIVE');
+    await expect(card).toContainText('📍 Meeting point');
+    await expect(card).toContainText('Big inflatable duck');
+    await expect(card.locator('.hs-map img')).toHaveCount(1);
+    await card.getByRole('button', { name: '🏃 Heading to you' }).click();
+    expect(await lastCall(page, 'set_spot_heading')).toEqual({ p_spot_id: 's-kai', p_state: 'heading' });
+    await expect(card).toContainText('You heading there');
+    await card.getByRole('button', { name: '🙌 I made it' }).click();
+    expect(await lastCall(page, 'set_spot_heading')).toEqual({ p_spot_id: 's-kai', p_state: 'arrived' });
+    await expect(card).toContainText('You made it');
+    expect(errors).toEqual([]);
+  });
+
+  test('a spot the crew can no longer see shows as ended, with no map or location', async ({ page }) => {
+    await openHuddleWith(page, huddleData());
+    const card = page.locator('.hs-card.ended');
+    await expect(card).toContainText('SPOT ENDED');
+    await expect(card).toContainText('Old spot by the bar');
+    await expect(card).toContainText('stopped sharing this spot here');
+    await expect(card.locator('img')).toHaveCount(0);
+  });
+
+  test('your own card has Move / +1 hour / Clear, and a live update changes it in place', async ({ page }) => {
+    const d = huddleData();
+    d.raver_spots[0].user_id = TEST_UID;
+    d.huddle_messages[0].sender_id = TEST_UID;
+    await openHuddleWith(page, d);
+    const card = page.locator('.hs-card').filter({ hasText: 'LIVE' }).first();
+    await expect(card).toContainText('Your spot');
+    await expect(card.getByRole('button', { name: 'Move' })).toBeVisible();
+    await expect(card.getByRole('button', { name: '+1 hour' })).toBeVisible();
+    await expect(card.getByRole('button', { name: 'Clear' })).toBeVisible();
+    // Moved from another device: realtime refetches and the card shows MOVED.
+    await page.evaluate(() => {
+      const s = window.__store.raver_spots[0];
+      Object.assign(s, { note: 'Sunset Deck stairs', prev_pin_x: 0.3, prev_pin_y: 0.5, pin_x: 0.7, pin_y: 0.4, moved_at: new Date().toISOString() });
+      handleHuddleSpotRealtime({ new: { id: 's-kai' } });
+    });
+    await expect(card).toContainText('Sunset Deck stairs');
+    await expect(card.locator('.hs-moved')).toHaveText('MOVED');
+    await expect(card.locator('.hs-ghost')).toHaveCount(1);
   });
 });

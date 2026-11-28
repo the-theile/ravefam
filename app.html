@@ -1528,6 +1528,30 @@
   .spot-fab.live { background: var(--surface2); border: 1.5px solid var(--neon-green); box-shadow: 0 0 18px rgba(var(--neon-green-rgb),0.35); }
   .spot-fab-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--neon-green); }
   @media (max-width: 640px) { .spot-fab { bottom: calc(84px + env(safe-area-inset-bottom, 0px)); right: 14px; } }
+  /* My Spot card in the Huddle (huddleSpotCardHTML) */
+  .hs-card { display: flex; flex-direction: column; gap: 6px; min-width: min(260px, 70vw); max-width: 340px; padding: 10px; border-radius: 16px; border: 1.5px solid transparent; background: linear-gradient(var(--surface), var(--surface)) padding-box, linear-gradient(120deg, var(--neon-pink), var(--neon-purple), var(--neon-cyan)) border-box; }
+  .hs-card.ended { background: var(--surface); border: 1.5px dashed rgba(var(--white-rgb),0.2); }
+  .hs-hd { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .hs-whose { font-weight: 800; font-size: 0.86rem; color: var(--text); }
+  .hs-kind { font-size: 0.7rem; color: var(--muted); }
+  .hs-live { margin-left: auto; font-family: var(--hd-mono); font-size: 0.58rem; font-weight: 700; letter-spacing: 0.6px; color: var(--black); background: var(--neon-green); padding: 2px 6px; border-radius: 5px; }
+  .hs-ended-pill { margin-left: auto; font-family: var(--hd-mono); font-size: 0.58rem; font-weight: 700; letter-spacing: 0.5px; color: var(--muted); border: 1px solid rgba(var(--white-rgb),0.2); border-radius: 5px; padding: 2px 6px; }
+  .hs-map { position: relative; }
+  .hs-ghost { position: absolute; transform: translate(-50%,-100%); opacity: 0.35; pointer-events: none; }
+  .hs-title { font-family: var(--hd-mono); font-weight: 600; font-size: 0.86rem; color: var(--neon-yellow); overflow-wrap: anywhere; }
+  .hs-struck { color: var(--muted); text-decoration: line-through; }
+  .hs-when { font-size: 0.72rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .hs-moved { display: inline-block; margin-left: 6px; font-family: var(--hd-mono); font-size: 0.58rem; font-weight: 700; color: var(--black); background: var(--neon-yellow); border-radius: 4px; padding: 1px 5px; }
+  .hs-landmark { display: flex; gap: 8px; align-items: center; background: rgba(var(--neon-purple-rgb),0.08); border: 1px solid rgba(var(--neon-purple-rgb),0.35); border-radius: 10px; padding: 6px; font-size: 0.8rem; color: var(--text); overflow-wrap: anywhere; }
+  .hs-landmark img { width: 42px; height: 42px; border-radius: 8px; object-fit: cover; flex-shrink: 0; }
+  .hs-landmark b { display: block; font-family: var(--hd-mono); font-size: 0.56rem; letter-spacing: 0.6px; text-transform: uppercase; color: var(--neon-purple); }
+  .hs-who { font-size: 0.76rem; color: var(--text); }
+  .hs-arrived { color: var(--neon-green); }
+  .hs-actions { display: flex; gap: 6px; margin-top: 2px; }
+  .hs-actions button { flex: 1; border-radius: 10px; padding: 8px 6px; font-weight: 700; font-size: 0.78rem; border: 1px solid rgba(var(--white-rgb),0.12); background: var(--surface2); color: var(--text); cursor: pointer; font-family: inherit; }
+  .hs-actions .hs-go { background: var(--neon-cyan); color: var(--black); border-color: var(--neon-cyan); }
+  .hs-actions .hs-done { color: var(--neon-green); border-color: var(--neon-green); background: rgba(var(--neon-green-rgb),0.08); cursor: default; }
+  .hs-actions .hs-danger { color: var(--neon-pink); }
   .rm-all-raves { font-family: var(--hd-mono); font-size: 0.64rem; letter-spacing: 0.8px; color: var(--muted); text-transform: uppercase; font-weight: 600; margin-top: 6px; }
   .rave-time-tabs { display: flex; gap: 22px; border-bottom: 1px solid rgba(var(--white-rgb),0.08); margin-bottom: 14px; padding: 0 2px; }
   .rave-time-tab {
@@ -11679,7 +11703,7 @@
 
   // App version shown in Settings — bump on every meaningful change and
   // keep in sync with the "version" field in package.json.
-  const APP_VERSION = '2.57.0';
+  const APP_VERSION = '2.58.0';
 
   // ===== SUPABASE INIT =====
   const SUPA_URL  = 'https://tvpgopciioqbqmjjjigh.supabase.co';
@@ -25910,6 +25934,7 @@
           <span class="hd-vdur">${huddleDurationLabel(m.media_duration_ms)}</span>
         </div>`;
     }
+    if (m.kind === 'meetup' && m.spot_id) return huddleSpotCardHTML(m, senderRaver, senderName);  // My Spot
     if (m.kind === 'meetup') {
       const when = m.meetup_at ? new Date(m.meetup_at).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : '';
       let mapThumbHtml = '';
@@ -27906,6 +27931,10 @@
         }
         renderHuddleUI();
       })
+      // My Spot cards: a move, extend, clear or Heading tap updates the card
+      // in place. RLS only delivers spots this crew can still see.
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'raver_spots' }, handleHuddleSpotRealtime)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'raver_spot_heading' }, handleHuddleSpotRealtime)
       .subscribe();
   }
 
@@ -40826,7 +40855,7 @@
   }
 
   function openSpotSheet(opts) {
-    const f = spotSheetFestival();
+    const f = (opts && opts.festId && getFestival(opts.festId)) || spotSheetFestival();
     if (!f || !currentUser) { showToast('Spots open on rave day'); return; }
     const ms = _mySpot && String(_mySpot.spot.festival_id) === String(f.id) ? _mySpot : null;
     const crews = spotSheetCrews(f);
@@ -41031,12 +41060,14 @@
     const { error } = await sb.rpc('extend_my_spot', { p_minutes: 60 });
     if (error) { toastError(String(error.message || '').includes('no_live_spot') ? 'Your spot has already ended.' : "Couldn't extend your spot."); await loadMySpot(true); return; }
     showToast('Spot extended by 1 hour');
+    if (_mySpot) queueHuddleSpotFetch(_mySpot.spot.id);
     await loadMySpot(true);
   }
 
   async function clearMySpot() {
     const { error } = await sb.rpc('end_my_spot', { p_reason: 'cleared' });
     if (error) { toastError("Couldn't clear your spot. Try again."); return; }
+    if (_mySpot) queueHuddleSpotFetch(_mySpot.spot.id);
     _mySpot = null;
     showToast('Spot cleared from every Huddle');
     renderRaveModePanel();
@@ -41059,6 +41090,152 @@
     fab.classList.toggle('live', live);
     fab.innerHTML = live ? '<span class="spot-fab-dot" aria-hidden="true"></span>My spot' : '📍 Drop my spot';
     fab.setAttribute('aria-label', live ? 'Move or update your spot' : 'Drop your spot');
+  }
+
+  // ===== HUDDLE SPOT CARDS =====
+  // A My Spot card is a meetup message with spot_id. Every crew's card points
+  // at the same raver_spots row, so a move, extend or clear shows everywhere.
+  // Spots are fetched lazily as cards render (batched), and kept fresh by the
+  // Huddle channel (subscribeHuddleRealtime). A spot this crew can no longer
+  // read (unticked, blocked) or one that ended shows as "Spot ended".
+  const _huddleSpots = {};       // spotId → { status: 'loading' | 'ok' | 'hidden', spot, heading }
+  const _huddleSpotQueue = new Set();
+  let _huddleSpotFlush = null;
+
+  function huddleSpotEntry(spotId) {
+    const key = String(spotId);
+    if (!_huddleSpots[key]) {
+      _huddleSpots[key] = { status: 'loading', spot: null, heading: [] };
+      queueHuddleSpotFetch(key);
+    }
+    return _huddleSpots[key];
+  }
+  function queueHuddleSpotFetch(key) {
+    _huddleSpotQueue.add(String(key));
+    if (!_huddleSpotFlush) _huddleSpotFlush = setTimeout(flushHuddleSpotFetch, 0);
+  }
+  async function flushHuddleSpotFetch() {
+    _huddleSpotFlush = null;
+    const ids = [..._huddleSpotQueue];
+    _huddleSpotQueue.clear();
+    if (!ids.length || !currentUser) return;
+    try {
+      const [{ data: spots }, { data: heading }] = await Promise.all([
+        sb.from('raver_spots').select('*').in('id', ids),
+        sb.from('raver_spot_heading').select('spot_id, user_id, guest_name, state').in('spot_id', ids).in('state', ['heading', 'arrived']),
+      ]);
+      ids.forEach(id => {
+        const spot = (spots || []).find(s => String(s.id) === id) || null;
+        _huddleSpots[id] = spot
+          ? { status: 'ok', spot, heading: (heading || []).filter(h => String(h.spot_id) === id) }
+          : { status: 'hidden', spot: null, heading: [] };
+      });
+    } catch (err) {
+      console.warn('huddle spots', err);
+      ids.forEach(id => { if (_huddleSpots[id]?.status === 'loading') _huddleSpots[id] = { status: 'hidden', spot: null, heading: [] }; });
+    }
+    renderHuddleUI();
+  }
+
+  function handleHuddleSpotRealtime(payload) {
+    const row = payload?.new && Object.keys(payload.new).length ? payload.new : payload?.old;
+    if (!row) return;
+    const spotId = String(row.spot_id || row.id || '');
+    if (!spotId || !_huddleSpots[spotId]) return;
+    queueHuddleSpotFetch(spotId);
+    // Your own spot changed somewhere else: keep the Rave mode card in step.
+    if (_mySpot && String(_mySpot.spot.id) === spotId) loadMySpot(true);
+  }
+
+  function huddleSpotLive(spot) {
+    return !!spot && !spot.ended_at && new Date(spot.expires_at).getTime() > Date.now();
+  }
+
+  function huddleSpotCardHTML(m, senderRaver, senderName) {
+    const entry = huddleSpotEntry(m.spot_id);
+    const spot = entry.spot;
+    const isMine = !!(currentUser && m.sender_id === currentUser.id);
+    const first = (senderName || 'Someone').split(' ')[0];
+    const whose = isMine ? 'Your spot' : `${escHtml(first)}’s spot`;
+    if (entry.status === 'loading') {
+      return `<div class="hs-card"><div class="hs-hd"><span class="hs-whose">${whose}</span></div><div class="hs-title">📍 ${escHtml(m.body || 'Shared a spot')}</div><div class="hs-when">Loading the live spot…</div></div>`;
+    }
+    if (!huddleSpotLive(spot)) {
+      const reason = !spot ? `${isMine ? 'You' : escHtml(first)} stopped sharing this spot here`
+        : spot.end_reason === 'replaced' ? 'Replaced by a newer spot'
+        : spot.end_reason === 'expired' || !spot.ended_at ? 'This spot timed out'
+        : `${isMine ? 'You' : escHtml(first)} cleared this spot`;
+      return `<div class="hs-card ended">
+        <div class="hs-hd"><span class="hs-whose">${whose}</span><span class="hs-ended-pill">SPOT ENDED</span></div>
+        <div class="hs-title hs-struck">${escHtml((spot && spot.note) || m.body || 'Shared a spot')}</div>
+        <div class="hs-when">${reason}</div>
+      </div>`;
+    }
+    const f = getFestival(spot.festival_id);
+    const avatarUrl = senderRaver?.avatarUrl || null;
+    const gradient = senderRaver?.gradient || 'linear-gradient(135deg,#FF2D78,#00F5FF)';
+    const movedRecently = spot.moved_at && Date.now() - new Date(spot.moved_at).getTime() < 10 * 60000;
+    let map = '';
+    if (spot.map_kind === 'festival' && f?.mapUrl && spot.pin_x != null) {
+      const openArgs = [`'${escJsAttr(f.mapUrl)}'`, Number(spot.pin_x), Number(spot.pin_y), avatarUrl ? `'${escJsAttr(avatarUrl)}'` : 'null', `'${escJsAttr(gradient)}'`, `'${escJsAttr(senderName || '')}'`, `'${m.id}'`, 'null', `'${spot.status}'`].join(', ');
+      const ghost = movedRecently && spot.prev_pin_x != null
+        ? `<div class="hs-ghost" style="left:${spot.prev_pin_x * 100}%;top:${spot.prev_pin_y * 100}%;">${pinAvatarMarkerHTML(avatarUrl, gradient, senderName, 14, null)}</div>` : '';
+      map = `<div class="hd-meetup-map hs-map" role="button" tabindex="0" aria-label="Open the festival map at this spot" onclick="openMapPinLightbox(${openArgs})">
+        <img src="${escHtml(f.mapUrl)}" alt="${escHtml(f.name)} map">
+        ${ghost}
+        <div style="position:absolute;left:${spot.pin_x * 100}%;top:${spot.pin_y * 100}%;transform:translate(-50%,-100%);pointer-events:none;">${pinAvatarMarkerHTML(avatarUrl, gradient, senderName, 20, spot.status)}</div>
+      </div>`;
+    }
+    const heading = entry.heading.filter(h => h.state === 'heading');
+    const arrived = entry.heading.filter(h => h.state === 'arrived');
+    const nameOf = h => (currentUser && h.user_id === currentUser.id) ? 'You' : spotWhoName(h);
+    const mine = currentUser ? entry.heading.find(h => h.user_id === currentUser.id) : null;
+    const actions = isMine
+      ? `<button type="button" onclick="openSpotSheet({ festId: '${escJsAttr(spot.festival_id)}' })">Move</button>
+         <button type="button" onclick="extendMySpot()">+1 hour</button>
+         <button type="button" class="hs-danger" onclick="clearMySpot()">Clear</button>`
+      : mine?.state === 'arrived'
+        ? `<button type="button" class="hs-done" disabled>✓ You made it</button>`
+        : mine?.state === 'heading'
+          ? `<button type="button" class="hs-go" onclick="huddleSpotHeading('${escJsAttr(spot.id)}', 'arrived')">🙌 I made it</button>
+             <button type="button" onclick="huddleSpotHeading('${escJsAttr(spot.id)}', 'cancelled')">Cancel</button>`
+          : `<button type="button" class="hs-go" onclick="huddleSpotHeading('${escJsAttr(spot.id)}', 'heading')">🏃 Heading to you</button>`;
+    return `<div class="hs-card">
+      <div class="hs-hd"><span class="hs-whose">${whose}</span><span class="hs-kind">${spot.mode === 'meet' ? '📍 Meeting point' : '🙋 Here now'}</span><span class="hs-live">LIVE</span></div>
+      ${map}
+      <div class="hs-title">${escHtml(spot.note || 'Pinned on the map')}</div>
+      <div class="hs-when">${escHtml(spotWhenLine(spot, f))}${movedRecently ? '<span class="hs-moved">MOVED</span>' : ''}</div>
+      ${(spot.landmark || spot.landmark_photo_url) ? `<div class="hs-landmark">
+        ${spot.landmark_photo_url ? `<img src="${escHtml(spot.landmark_photo_url)}" alt="Landmark photo">` : ''}
+        <div><b>Look for</b>${escHtml(spot.landmark || 'See photo')}</div>
+      </div>` : ''}
+      ${arrived.length ? `<div class="hs-who hs-arrived">✓ ${escHtml(arrived.map(nameOf).join(' & '))} made it</div>` : ''}
+      ${heading.length ? `<div class="hs-who">🏃 ${escHtml(heading.map(nameOf).join(' & '))} heading ${isMine ? 'to you' : 'there'}</div>` : ''}
+      <div class="hs-actions">${actions}</div>
+    </div>`;
+  }
+
+  const SPOT_HEADING_ERRORS = { spot_ended: 'That spot has ended.', spot_not_found: 'You can’t see that spot any more.', own_spot: 'That’s your own spot.' };
+  async function huddleSpotHeading(spotId, state) {
+    if (!currentUser) return;
+    const key = String(spotId);
+    const entry = _huddleSpots[key];
+    // Show it straight away; the realtime update (or the refetch below) confirms it.
+    if (entry) {
+      entry.heading = entry.heading.filter(h => h.user_id !== currentUser.id);
+      if (state !== 'cancelled') entry.heading.push({ spot_id: key, user_id: currentUser.id, guest_name: null, state });
+      renderHuddleUI();
+    }
+    const { error } = await sb.rpc('set_spot_heading', { p_spot_id: key, p_state: state });
+    if (error) {
+      const k = Object.keys(SPOT_HEADING_ERRORS).find(e => String(error.message || '').includes(e));
+      toastError(k ? SPOT_HEADING_ERRORS[k] : 'Couldn’t update that. Try again.');
+      queueHuddleSpotFetch(key);
+      return;
+    }
+    if (state === 'heading') showToast('They’ll see you’re on the way');
+    else if (state === 'arrived') showToast('Nice, you found them 🙌');
+    hapticSuccess();
   }
 
   // Open (unassigned, not done) Rave Plan tasks per crew+rave, for the lead's
