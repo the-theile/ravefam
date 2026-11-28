@@ -204,14 +204,22 @@ self.addEventListener('notificationclick', e => {
   // focusing a client doesn't navigate it — which is why tapping a push used to
   // drop you wherever you happened to be.
   // The post-fest push (send-lineup-alerts) opens a rave: /app.html?rave=<slug>.
-  let rave = null;
-  try { if (target) rave = new URL(target, self.location.origin).searchParams.get('rave'); } catch (err) {}
+  // Rave day / spot pushes (send-spot-push) open Rave mode: /app.html?ravemode=<slug>.
+  let rave = null, ravemode = null;
+  try {
+    if (target) {
+      const sp = new URL(target, self.location.origin).searchParams;
+      rave = sp.get('rave');
+      ravemode = sp.get('ravemode');
+    }
+  } catch (err) {}
   const params = new URLSearchParams();
   if (crewId)    params.set('crew', crewId);
   if (roomId)    params.set('room', roomId);
   if (messageId) params.set('msg', messageId);
   if (briefing)  params.set('briefing', briefing);  // Mission Briefing nudge (send-lineup-alerts)
   if (rave && !crewId) params.set('rave', rave);
+  if (ravemode && !crewId) params.set('ravemode', ravemode);
   const qs = params.toString();
   const url = qs ? `/app.html?${qs}` : '/app.html';
 
@@ -222,6 +230,7 @@ self.addEventListener('notificationclick', e => {
         if ('focus' in c) {
           if (crewId) c.postMessage({ type: 'rf-huddle-deeplink', crewId, roomId, messageId, briefing });
           else if (rave) c.postMessage({ type: 'rf-rave-deeplink', slug: rave });
+          else if (ravemode) c.postMessage({ type: 'rf-ravemode-deeplink', slug: ravemode });
           return c.focus();
         }
       }

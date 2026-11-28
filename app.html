@@ -319,6 +319,11 @@
   .nav-tab:hover:not(.active) { color: var(--text); }
   .nav-tab:hover:not(.active) .tab-icon { opacity: 1; }
   .tab-label-short { display: none; }
+  /* Rave mode: the Raves tab becomes "Rave mode" with a pulsing dot (syncRaveModeTab) */
+  .nav-tab.rave-mode-on { color: var(--neon-pink); position: relative; }
+  .nav-tab .rm-tab-dot { position: absolute; top: 6px; right: 10px; width: 8px; height: 8px; border-radius: 50%; background: var(--neon-pink); animation: rmTabDot 1.6s ease-out infinite; }
+  @keyframes rmTabDot { 0% { box-shadow: 0 0 0 0 rgba(var(--neon-pink-rgb),0.7); } 70%, 100% { box-shadow: 0 0 0 7px rgba(var(--neon-pink-rgb),0); } }
+  @media (prefers-reduced-motion: reduce) { .nav-tab .rm-tab-dot { animation: none; } }
 
   /* Main */
   main { flex: 1; padding: 28px; max-width: 900px; width: 100%; margin: 0 auto; }
@@ -1452,6 +1457,32 @@
   .event-crew-going { display: none; }
 
   /* Raves: time sub-tabs — exactly one always active, unlike the chips below */
+  /* Rave mode screen, top of the Raves tab (renderRaveModePanel) */
+  #rave-mode-panel:empty { display: none; }
+  #rave-mode-panel > .gk-nudge { max-width: 680px; margin-bottom: 16px; }
+  .rm-panel { max-width: 680px; margin-bottom: 18px; display: flex; flex-direction: column; gap: 12px; }
+  .rm-hero { border-radius: 20px; padding: 16px; border: 1px solid rgba(var(--neon-pink-rgb),0.4); background: radial-gradient(120% 90% at 0% 0%, rgba(var(--neon-pink-rgb),0.28), transparent 60%), radial-gradient(100% 90% at 100% 10%, rgba(var(--neon-purple-rgb),0.24), transparent 60%), var(--surface); }
+  .rm-hero-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .rm-pill { font-family: var(--hd-mono); font-size: 0.62rem; font-weight: 700; letter-spacing: 1px; color: var(--neon-pink); background: rgba(var(--neon-pink-rgb),0.12); border: 1px solid rgba(var(--neon-pink-rgb),0.5); border-radius: 999px; padding: 4px 9px; }
+  .rm-off-btn { background: transparent; border: 1px solid rgba(var(--white-rgb),0.14); border-radius: 999px; padding: 5px 12px; font-size: 0.74rem; color: var(--muted); cursor: pointer; font-family: inherit; }
+  .rm-name { font-family: 'Urbanist', 'Outfit', sans-serif; font-weight: 900; font-size: 1.7rem; margin-top: 10px; color: var(--text); text-shadow: 0 0 22px rgba(var(--neon-pink-rgb),0.45); }
+  .rm-sub { font-size: 0.78rem; color: var(--muted); margin-top: 2px; }
+  .rm-card { background: var(--surface); border: 1px solid rgba(var(--white-rgb),0.08); border-radius: 18px; padding: 14px; }
+  .rm-card-title { font-family: var(--hd-mono); font-size: 0.64rem; letter-spacing: 0.8px; color: var(--muted); text-transform: uppercase; font-weight: 600; margin-bottom: 8px; }
+  .rm-set { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid rgba(var(--white-rgb),0.06); font-size: 0.86rem; }
+  .rm-set:first-of-type { border-top: 0; }
+  .rm-set-time { font-family: var(--hd-mono); font-size: 0.72rem; color: var(--neon-cyan); min-width: 58px; font-variant-numeric: tabular-nums; }
+  .rm-set-name { font-weight: 700; color: var(--text); }
+  .rm-set-meta { font-size: 0.72rem; color: var(--muted); }
+  .rm-set-now { color: var(--neon-green); }
+  .rm-empty { font-size: 0.82rem; color: var(--muted); line-height: 1.45; }
+  .rm-empty a, .rm-link { color: var(--neon-cyan); background: none; border: 0; padding: 0; font: inherit; cursor: pointer; text-decoration: underline; }
+  .rm-beacon { width: 100%; display: flex; gap: 12px; align-items: center; text-align: left; background: rgba(var(--neon-yellow-rgb),0.07); border: 1px solid rgba(var(--neon-yellow-rgb),0.4); border-radius: 16px; padding: 12px 14px; font-size: 0.86rem; color: var(--text); cursor: pointer; font-family: inherit; }
+  .rm-beacon b { color: var(--neon-yellow); }
+  .rm-beacon small { color: var(--muted); font-size: 0.74rem; }
+  .rm-beacon-crews { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .rm-beacon-crews button { background: var(--surface2); border: 1px solid rgba(var(--neon-yellow-rgb),0.45); color: var(--text); border-radius: 999px; padding: 7px 12px; font-size: 0.8rem; font-weight: 600; cursor: pointer; font-family: inherit; }
+  .rm-all-raves { font-family: var(--hd-mono); font-size: 0.64rem; letter-spacing: 0.8px; color: var(--muted); text-transform: uppercase; font-weight: 600; margin-top: 6px; }
   .rave-time-tabs { display: flex; gap: 22px; border-bottom: 1px solid rgba(var(--white-rgb),0.08); margin-bottom: 14px; padding: 0 2px; }
   .rave-time-tab {
     background: none; border: none; padding: 6px 2px 10px; font-size: 0.9rem; font-weight: 700;
@@ -10256,6 +10287,7 @@
 
     <!-- EVENTS PAGE -->
     <div class="page" id="page-events">
+      <div id="rave-mode-panel"><!-- rendered by renderRaveModePanel() --></div>
       <div class="section-header">
         <div class="section-title">Raves</div>
         <div style="display:flex;gap:8px;align-items:center;">
@@ -11594,7 +11626,7 @@
 
   // App version shown in Settings — bump on every meaningful change and
   // keep in sync with the "version" field in package.json.
-  const APP_VERSION = '2.55.1';
+  const APP_VERSION = '2.56.0';
 
   // ===== SUPABASE INIT =====
   const SUPA_URL  = 'https://tvpgopciioqbqmjjjigh.supabase.co';
@@ -12636,6 +12668,7 @@
     if (!data) return;
     if (data.crewId) { openHuddleDeepLink({ crewId: data.crewId, roomId: data.roomId, messageId: data.messageId, briefing: data.briefing }); return; }
     if (data.wireItemId) { openWireFromPush(data.wireItemId); return; }  // Fam HQ push (send-wire-push)
+    if (data.raveDay || data.spotId) { openRaveMode(); return; }        // Rave day / spot push (send-spot-push)
     // A Rave Check answered from the notification: save it first (the same
     // path as the in-app card), then open the rave in place. openNativeAppUrl
     // reloads the page, which would cut the save off, so it's only the fallback.
@@ -13959,6 +13992,10 @@
     // pendingClaimToken. Consumed by processPendingRave().
     const raveSlug = params.get('rave');
     if (raveSlug && /^[a-z0-9-]{1,80}$/.test(raveSlug)) localStorage.setItem('pendingRaveSlug', raveSlug);
+    // ?ravemode=<slug> from the Rave day / spot pushes (send-spot-push).
+    // Consumed by processPendingRaveMode().
+    const raveModeSlug = params.get('ravemode');
+    if (raveModeSlug && /^[a-z0-9-]{1,80}$/.test(raveModeSlug)) localStorage.setItem('pendingRaveModeSlug', raveModeSlug);
     // ?picks=1[&from=<slug>] from a Lineup Explorer "Save my picks" button.
     // The picks themselves are already in localStorage (rf_picks, written by
     // lineup-common.js on the same domain). Consumed by processPendingPicks().
@@ -13971,7 +14008,7 @@
     // on an unclaimed crewmate). Consumed by processPendingInvite().
     const inviteId = params.get('invite');
     if (inviteId && /^[0-9a-f-]{36}$/i.test(inviteId)) localStorage.setItem('pendingInviteRaver', inviteId);
-    if (token || joinToken || raveSlug || picks || inviteId || connectCode) history.replaceState(null, '', window.location.pathname + window.location.hash);
+    if (token || joinToken || raveSlug || raveModeSlug || picks || inviteId || connectCode) history.replaceState(null, '', window.location.pathname + window.location.hash);
   })();
 
   // processPendingRave: opens the rave a /rave/:slug share link pointed at.
@@ -15923,8 +15960,12 @@
       const pendingConnect = !!localStorage.getItem('pendingConnectCode');
       // Its "Let <first> know?" question would sit under the welcome popup.
       const pendingShare = !!localStorage.getItem('pendingShareRef');
-      const onboarding = runFirstTimeSetup({ allowWelcome: !deepLink && !pendingRave && !pendingPicks && !pendingShare && !pendingConnect });
+      const pendingRaveMode = !!localStorage.getItem('pendingRaveModeSlug');
+      const onboarding = runFirstTimeSetup({ allowWelcome: !deepLink && !pendingRave && !pendingPicks && !pendingShare && !pendingConnect && !pendingRaveMode });
       if (!onboarding && !deepLink) {
+        // Rave mode on (or a Rave day push tapped): open on the Raves tab.
+        // First, because switching tabs closes any sheet the links below open.
+        if (!processPendingRaveMode() && gkRaveModeOn()) openRaveMode();
         processPendingConnect();
         processPendingRave();
         if (!pendingRave && !processPendingInvite()) processPendingPicks();
@@ -40410,11 +40451,173 @@
     startRaveMode(festId, `${last.getFullYear()}-${String(last.getMonth() + 1).padStart(2, '0')}-${String(last.getDate()).padStart(2, '0')}`);
     showToast('Rave mode on. Tips are quiet till the morning after');
     renderEvents();
+    document.getElementById('page-events')?.scrollIntoView({ block: 'start' });
   }
   function raveModeOff() {
     endRaveMode();
+    // Your spot ends with Rave mode (no-op when you don't have one).
+    if (currentUser) sb.rpc('end_my_spot', { p_reason: 'rave_mode_off' }).then(() => {}, () => {});
     showToast('Rave mode off');
     renderEvents();
+  }
+
+  // ===== RAVE MODE SCREEN =====
+  // While Rave mode is on, the top of the Raves tab is the Rave mode screen
+  // (festival, schedule up next, Beacon; My Spot slots in here next) and the
+  // Raves tab reads "Rave mode" with a pulsing dot. Before it's on, on a day
+  // you're Going or Interested in a rave, the same spot offers to turn it on
+  // (this replaced the ask inside the rave card, so Interested ravers and the
+  // compact list view see it too). The rest of the Raves tab sits below.
+  const _raveModeSchedule = {};   // festId → { status: 'loading' | 'ready' | 'none', items }
+  let _raveModeBeaconOpen = false;
+
+  function raveModeFestival() {
+    if (!gkRaveModeOn()) return null;
+    return getFestival(_guidance.rave_mode.festival_id) || null;
+  }
+
+  // Today's rave you're Going (first) or Interested in, for the turn-on offer.
+  function raveDayOfferFestival() {
+    const you = squad.find(r => r.isYou);
+    if (!you || !_guidance) return null;
+    const live = festivals.filter(f => {
+      const d = festDate(f);
+      if (!d || f.archived) return false;
+      const end = new Date(d); end.setDate(end.getDate() + Math.max(1, Number(f.days) || 1));
+      return TODAY >= d && TODAY < end && !festNudgeOff(f.id, 'raveday');
+    });
+    const has = (ids, f) => (ids || []).some(fid => String(fid) === String(f.id));
+    return live.find(f => has(you.festIds, f)) || live.find(f => has(you.interestedFestIds, f)) || null;
+  }
+
+  function syncRaveModeTab() {
+    const tab = document.querySelector('.nav-tab.c-raves');
+    if (!tab) return;
+    const on = gkRaveModeOn();
+    tab.classList.toggle('rave-mode-on', on);
+    const full = tab.querySelector('.tab-label-full'), short = tab.querySelector('.tab-label-short');
+    if (full) full.textContent = on ? 'Rave mode' : 'Raves';
+    if (short) short.textContent = on ? 'Rave' : 'Raves';
+    let dot = tab.querySelector('.rm-tab-dot');
+    if (on && !dot) { dot = document.createElement('span'); dot.className = 'rm-tab-dot'; dot.setAttribute('aria-hidden', 'true'); tab.appendChild(dot); }
+    if (!on && dot) dot.remove();
+    tab.setAttribute('aria-label', on ? 'Rave mode (Raves)' : 'Raves');
+  }
+
+  // Your picks + Fam Faves for the festival, fetched once per session.
+  function raveModeScheduleItems(f) {
+    const key = String(f.id);
+    const cached = _raveModeSchedule[key];
+    if (cached) return cached;
+    _raveModeSchedule[key] = { status: 'loading', items: [] };
+    buildSetReminderList(f)
+      .then(items => { _raveModeSchedule[key] = { status: items.length ? 'ready' : 'none', items }; })
+      .catch(() => { _raveModeSchedule[key] = { status: 'none', items: [] }; })
+      .finally(() => renderRaveModePanel());
+    return _raveModeSchedule[key];
+  }
+
+  function raveModeScheduleHTML(f) {
+    const sched = raveModeScheduleItems(f);
+    if (sched.status === 'loading') return `<div class="rm-empty">Loading your schedule…</div>`;
+    const now = Date.now();
+    // A set counts as on for an hour after it starts (set times have no end here).
+    const upcoming = sched.items.filter(x => +new Date(x.start_at) > now - 3600000).slice(0, 3);
+    if (!upcoming.length) {
+      const url = getLineupExplorerUrl(f);
+      return `<div class="rm-empty">${sched.items.length ? 'That’s your schedule done for today. ' : 'No sets picked yet. '}${url ? `<button type="button" class="rm-link" onclick="openLineupExplorer('${escJsAttr(url)}')">Open the lineup</button>` : ''}</div>`;
+    }
+    const tz = f.timezone || undefined;
+    const fmt = iso => { try { return new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', timeZone: tz }); } catch { return new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); } };
+    return upcoming.map(x => {
+      const on = +new Date(x.start_at) <= now;
+      return `<div class="rm-set">
+        <span class="rm-set-time">${escHtml(fmt(x.start_at))}</span>
+        <div><div class="rm-set-name">${escHtml(x.name)}</div>
+        <div class="rm-set-meta">${on ? '<span class="rm-set-now">On now</span> · ' : ''}${escHtml(x.stage || '')}${x.kind === 'fam' ? ' · ⭐ Fam Fave' : ''}</div></div>
+      </div>`;
+    }).join('');
+  }
+
+  // Crews to Beacon from Rave mode: the ones with crewmates at this rave, else all yours.
+  function raveModeBeaconCrews(f) {
+    const mine = crewmatesGoing(f.id);
+    const here = mine.filter(m => m.going.length);
+    return (here.length ? here : mine).map(m => m.crew);
+  }
+
+  function raveModeBeaconHTML(f) {
+    const list = raveModeBeaconCrews(f);
+    if (!list.length) return '';
+    const chooser = _raveModeBeaconOpen && list.length > 1
+      ? `<div class="rm-beacon-crews">${list.map(c => `<button type="button" onclick="raveModeBeacon('${escJsAttr(c.id)}')">📡 ${escHtml(c.name)}</button>`).join('')}</div>`
+      : '';
+    return `<div>
+      <button type="button" class="rm-beacon" onclick="raveModeBeacon()"><span style="font-size:1.3rem" aria-hidden="true">📡</span><span><b>Lost your FAM?</b><br><small>Beacon a crew. It pings everyone and pins for 2 hours.</small></span></button>
+      ${chooser}
+    </div>`;
+  }
+
+  async function raveModeBeacon(crewId) {
+    const f = raveModeFestival();
+    if (!f) return;
+    const list = raveModeBeaconCrews(f);
+    if (!crewId && list.length > 1) { _raveModeBeaconOpen = !_raveModeBeaconOpen; renderRaveModePanel(); return; }
+    const target = crewId || list[0]?.id;
+    if (!target) return;
+    _raveModeBeaconOpen = false;
+    await openHuddle(target, { festivalId: f.id });
+    onHuddleBeaconTap();
+  }
+
+  function renderRaveModePanel() {
+    syncRaveModeTab();
+    const panel = document.getElementById('rave-mode-panel');
+    if (!panel) return;
+    const f = raveModeFestival();
+    if (!f) {
+      const offer = raveDayOfferFestival();
+      if (!offer) { panel.innerHTML = ''; return; }
+      const id = escJsAttr(offer.id);
+      panel.innerHTML = timelineNudgeHTML({
+        color: '#FF2D78', eyebrow: `IT’S ${String(offer.name).toUpperCase()} DAY`, title: 'Switch on Rave mode?',
+        body: 'Your FAM, your schedule and the Beacon up front. Tips go quiet till the morning after.',
+        cta: 'Turn on Rave mode', ctaAttr: `raveModeOn('${id}')`, laterAttr: `hideFestNudge('${id}', 'raveday')`
+      });
+      return;
+    }
+    const d = festDate(f);
+    const days = Math.max(1, Number(f.days) || 1);
+    const dayNum = d ? Math.min(days, Math.max(1, Math.floor((TODAY - d) / 86400000) + 1)) : 1;
+    const until = new Date(_guidance.rave_mode.until);
+    const untilLabel = until.toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+    panel.innerHTML = `<section class="rm-panel" aria-label="Rave mode">
+      <div class="rm-hero">
+        <div class="rm-hero-top"><span class="rm-pill">● RAVE MODE</span><button type="button" class="rm-off-btn" onclick="raveModeOff()">Turn off</button></div>
+        <div class="rm-name">${escHtml(f.name)}</div>
+        <div class="rm-sub">${days > 1 ? `Day ${dayNum} of ${days} · ` : ''}Tips are quiet till ${escHtml(untilLabel)}</div>
+      </div>
+      <!-- My Spot card goes here (next piece) -->
+      <div class="rm-card"><div class="rm-card-title">Your schedule · up next</div>${raveModeScheduleHTML(f)}</div>
+      ${raveModeBeaconHTML(f)}
+      <div class="rm-all-raves">All your raves</div>
+    </section>`;
+  }
+
+  // ?ravemode=<slug> (Rave day + spot pushes): land on the Raves tab, where
+  // the Rave mode screen or its turn-on offer sits at the top.
+  function openRaveMode() {
+    switchTab('events');
+    renderEvents();
+    window.scrollTo({ top: 0 });
+  }
+  function processPendingRaveMode() {
+    let slug = null;
+    try { slug = localStorage.getItem('pendingRaveModeSlug'); } catch {}
+    if (!slug || !currentUser || isOnboarding) return false;
+    try { localStorage.removeItem('pendingRaveModeSlug'); } catch {}
+    openRaveMode();
+    return true;
   }
 
   // Open (unassigned, not done) Rave Plan tasks per crew+rave, for the lead's
@@ -40462,11 +40665,9 @@
     const lineupUrl = getLineupExplorerUrl(f);
     const village = `Vendors at ${f.name} → see the Village`;
     const villageAttr = `${stop}jumpToVendorVillage(null, '${id}')`;
-    if (TODAY >= d && TODAY < end) {
-      return gkRaveModeOn()
-        ? timelineNudgeHTML({ color: '#FF2D78', eyebrow: 'RAVE MODE ON', title: 'Tips are quiet', body: 'On deck and your schedule up front until the morning after. Beacons still get through.', cta: 'Turn off', ctaAttr: `${stop}raveModeOff()` })
-        : timelineNudgeHTML({ color: '#FF2D78', eyebrow: 'IT’S RAVE DAY', title: 'Switch on Rave mode?', body: 'On deck and your schedule up front, tips go quiet. Lost your fam? Hit 📡 in the Huddle to Beacon them.', cta: 'Turn on Rave mode', ctaAttr: `${stop}raveModeOn('${id}')` });
-    }
+    // Rave day: the Rave mode screen (or its turn-on offer) at the top of the
+    // Raves tab covers it, so the card stays quiet (renderRaveModePanel).
+    if (TODAY >= d && TODAY < end) return '';
     if (TODAY >= end) {
       if (!postfestPending(f.id)) {
         return topSetsPending(f.id)
@@ -40540,6 +40741,7 @@
     try {
     const list = document.getElementById('events-list');
     if (!list) return;
+    renderRaveModePanel();
 
     const query = (document.getElementById('rave-search')?.value || '').toLowerCase().trim();
     const nearbyRadius = _raveFilters.distance;
@@ -45431,6 +45633,8 @@
         try { localStorage.setItem('pendingRaveSlug', e.data.slug); } catch {}
         processPendingRave();
       }
+      // Rave day / spot push: the Rave mode screen.
+      if (e.data && e.data.type === 'rf-ravemode-deeplink') openRaveMode();
     });
 
     // ── Auto update detection ─────────────────────────────────────────
