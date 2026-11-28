@@ -73,6 +73,8 @@ Each native PR adds a line here; **After release** holds web changes that wait o
   uses it when present and falls back to the browser API on older builds
   - `NSLocationAlwaysAndWhenInUseUsageDescription` added to Info.plist (ITMS-90683 on 2.16.0 build 9:
     the plugin references the "Always" API even though the app only asks for When In Use)
+  - Since 2.59.0, My Spot's "Use my location" (street map pin when a rave has no festival map) uses
+    it the same way (`getSpotPosition`, high accuracy, no cached fix), with the same browser fallback
 - One window on launch: Info.plist no longer names `Main` as the scene/main storyboard, so UIKit stops
   building a second window (with its own bridge) beside `SceneDelegate`'s. Likely fix for the iPad rejection
   (2.1(a), iPad Air 11" on iPadOS 27: "unresponsive when tapping anywhere")

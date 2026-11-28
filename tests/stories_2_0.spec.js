@@ -141,6 +141,9 @@ test.describe('Story 02 · Jules, solo Lead a few days in', () => {
     await expect(page.locator('#rave-mode-panel')).toContainText('Switch on Rave mode?');
     await expect(page.locator('#rave-mode-panel')).toContainText('TONIGHT RAVE DAY');
     await page.locator('#rave-mode-panel >> text=Turn on Rave mode').click();
+    // It offers to drop your spot straight away (My Spot); skip it here.
+    await expect(page.locator('#spot-sheet-overlay')).toHaveClass(/open/);
+    await page.locator('#spot-sheet-overlay >> text=Not now').click();
     await expect(page.locator('#rave-mode-panel .rm-hero')).toContainText('Tonight Rave');
     await expect(page.locator('#rave-mode-panel')).toContainText('Your schedule · up next');
     await expect(page.locator('.nav-tab.c-raves .tab-label-full')).toHaveText('Rave mode');
