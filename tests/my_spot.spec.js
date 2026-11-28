@@ -253,4 +253,76 @@ test.describe('My Spot', () => {
     await page.evaluate(() => { closeHuddleScreen(); switchTab('events'); return loadMySpot(true); });
     await expect(page.locator('#rave-mode-panel .ms-live .ms-osm')).toHaveCount(1);
   });
+
+  // ── FAM map (2.60.0) ──
+  function famData({ map = true } = {}) {
+    const d = todayData({ map });
+    const f = d.festivals.find(x => x.id === 'f-today');
+    Object.assign(f, { lat: 28.5421, lng: -81.3790 });
+    const soon = new Date(Date.now() + 3600000).toISOString(), later = new Date(Date.now() + 7200000).toISOString();
+    d.raver_spots.push(
+      map
+        ? { id: 's-me', user_id: TEST_UID, festival_id: 'f-today', mode: 'meet', map_kind: 'festival', pin_x: 0.5, pin_y: 0.3, note: 'Main Stage sound booth', status: 'on_way', meet_at: soon, expires_at: later, ended_at: null }
+        : { id: 's-me', user_id: TEST_UID, festival_id: 'f-today', mode: 'here', map_kind: 'street', lat: 28.5430, lng: -81.3801, note: 'Side door', status: 'here', expires_at: later, ended_at: null },
+      map
+        ? { id: 's-kai', user_id: 'kai-uid', festival_id: 'f-today', mode: 'here', map_kind: 'festival', pin_x: 0.2, pin_y: 0.6, note: 'Bass Tent rail', landmark: 'Big duck', status: 'here', expires_at: later, ended_at: null }
+        : { id: 's-kai', user_id: 'kai-uid', festival_id: 'f-today', mode: 'here', map_kind: 'street', lat: 28.5418, lng: -81.3785, note: 'Food trucks', status: 'here', expires_at: later, ended_at: null },
+    );
+    d.raver_spot_shares.push({ spot_id: 's-me', crew_id: 'c1', removed_at: null }, { spot_id: 's-kai', crew_id: 'c1', removed_at: null });
+    return d;
+  }
+
+  test('FAM spots card opens the FAM map: pins, list, Go, and a trail from a friend heading to you', async ({ page }) => {
+    const errors = collectPageErrors(page);
+    const d = famData();
+    d.raver_spot_heading.push({ spot_id: 's-me', user_id: 'kai-uid', guest_name: null, state: 'heading' });
+    await bootAuthedApp(page, { sessionOver: { user_metadata: { guidance: guidance(true) } }, data: d });
+    const card = page.locator('#rave-mode-panel .rm-card').filter({ hasText: 'FAM spots' });
+    await expect(card).toContainText('shared a spot with you');
+    await card.getByRole('button', { name: '🗺️ FAM map' }).click();
+    const sheet = page.locator('#fam-map-overlay');
+    await expect(sheet).toHaveClass(/open/);
+    await expect(sheet.locator('.fam-pin')).toHaveCount(2);
+    await expect(sheet.locator('.fam-pin.me .fam-tag')).toContainText('You');
+    await expect(sheet.locator('.fam-trails line')).toHaveCount(1);
+    const kaiRow = sheet.locator('.fam-person').filter({ hasText: 'Bass Tent rail' });
+    await expect(kaiRow).toContainText('Look for: Big duck');
+    await expect(kaiRow).toContainText('Bass Syndicate');
+    await expect(sheet.locator('.fam-person').filter({ hasText: 'Main Stage sound booth' })).toContainText('heading to you');
+    // Tapping a row highlights its pin.
+    await kaiRow.click();
+    await expect(sheet.locator('.fam-pin.sel')).toHaveCount(1);
+    await kaiRow.getByRole('button', { name: '🏃 Go' }).click();
+    expect(await lastCall(page, 'set_spot_heading')).toEqual({ p_spot_id: 's-kai', p_state: 'heading' });
+    await sheet.locator('.fam-close').click();
+    await expect(sheet).not.toHaveClass(/open/);
+    expect(errors).toEqual([]);
+  });
+
+  test('FAM map for a rave without a festival map puts street spots on the street map', async ({ page }) => {
+    await bootAuthedApp(page, { sessionOver: { user_metadata: { guidance: guidance(true) } }, data: famData({ map: false }) });
+    await page.evaluate(() => {
+      const layer = () => ({ addTo() { return this; }, remove() {}, on() { return this; } });
+      window.__markers = 0;
+      window.L = {
+        map() { return { setView() { return this; }, remove() {}, invalidateSize() {}, fitBounds() { window.__fitted = true; return this; } }; },
+        tileLayer: () => layer(), divIcon: () => ({}), latLngBounds: () => ({}),
+        layerGroup() { return { addTo() { return this; }, clearLayers() { window.__markers = 0; } }; },
+        marker() { window.__markers++; return { on() { return this; }, addTo() { return this; } }; },
+      };
+      openFamMap();
+    });
+    await expect(page.locator('#fam-street-host .fam-street-map')).toHaveCount(1);
+    await expect.poll(() => page.evaluate(() => window.__markers)).toBe(2);
+    expect(await page.evaluate(() => window.__fitted)).toBe(true);
+    await expect(page.locator('#fam-map-overlay .fam-person')).toHaveCount(2);
+  });
+
+  test('a crewmate\'s Huddle card has a FAM map button', async ({ page }) => {
+    await openHuddleWith(page, huddleData());
+    const card = page.locator('.hs-card').filter({ hasText: 'LIVE' }).first();
+    await card.getByRole('button', { name: '🗺️ FAM map' }).click();
+    await expect(page.locator('#fam-map-overlay')).toHaveClass(/open/);
+    await expect(page.locator('#fam-map-overlay')).toContainText('Bass Tent rail');
+  });
 });

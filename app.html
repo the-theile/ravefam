@@ -1549,6 +1549,44 @@
   .ms-gps { background: rgba(59,130,246,0.12); border: 1px solid #3b82f6; color: #93c5fd; border-radius: 10px; padding: 8px 12px; font-size: 0.8rem; font-weight: 700; cursor: pointer; font-family: inherit; }
   .ms-gps:disabled { opacity: 0.6; cursor: default; }
   .ms-leaflet-pin { background: none; border: 0; }
+  /* FAM map (renderFamMap) + FAM spots card */
+  .fam-row-sum { display: flex; align-items: center; gap: 10px; font-size: 0.84rem; color: var(--text); flex-wrap: wrap; }
+  .fam-stack { display: inline-flex; }
+  .fam-stack .fam-av { border: 2px solid var(--surface); margin-left: -7px; }
+  .fam-stack .fam-av:first-child { margin-left: 0; }
+  .fam-av { border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-weight: 800; color: var(--white); flex-shrink: 0; }
+  .fam-open { margin-left: auto; background: transparent; border: 1px solid var(--neon-cyan); color: var(--neon-cyan); border-radius: 10px; padding: 7px 11px; font-size: 0.78rem; font-weight: 700; cursor: pointer; font-family: inherit; }
+  .fam-sheet { max-height: 92vh; overflow-y: auto; }
+  .fam-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; margin-bottom: 12px; }
+  .fam-close { background: var(--surface); border: 1px solid rgba(var(--white-rgb),0.12); color: var(--text); width: 34px; height: 34px; border-radius: 50%; cursor: pointer; flex-shrink: 0; }
+  .fam-filters { display: flex; gap: 6px; overflow-x: auto; margin-bottom: 10px; padding-bottom: 2px; }
+  .fam-filters button { white-space: nowrap; font-size: 0.76rem; font-weight: 600; padding: 6px 11px; border-radius: 999px; border: 1px solid rgba(var(--white-rgb),0.12); background: var(--surface); color: var(--muted); cursor: pointer; font-family: inherit; }
+  .fam-filters button.on { color: var(--text); border-color: var(--neon-pink); background: rgba(var(--neon-pink-rgb),0.1); }
+  .fam-map { position: relative; border-radius: 16px; overflow: hidden; border: 1px solid rgba(var(--white-rgb),0.1); margin-bottom: 10px; background: var(--surface); }
+  .fam-map img { display: block; width: 100%; }
+  .fam-trails { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .fam-map .fam-pin, .fam-map button.fam-pin { position: absolute; transform: translate(-50%, -100%); background: none; border: 0; padding: 0; cursor: pointer; display: flex; flex-direction: column; align-items: center; z-index: 2; }
+  .fam-pin.me { z-index: 3; }
+  .fam-pin.sel { z-index: 4; }
+  .fam-tag { margin-top: 2px; font-family: var(--hd-mono); font-size: 0.58rem; font-weight: 700; background: rgba(var(--bg-rgb),0.85); color: var(--text); border-radius: 5px; padding: 1px 5px; white-space: nowrap; }
+  .fam-pin.me .fam-tag { color: var(--neon-pink); }
+  .fam-street-map { height: 300px; margin-bottom: 10px; }
+  .fam-leaflet-pin { display: flex; flex-direction: column; align-items: center; }
+  .fam-legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 0.68rem; color: var(--muted); margin-bottom: 10px; }
+  .fam-legend i { display: inline-block; width: 11px; height: 11px; border-radius: 50%; vertical-align: -2px; margin-right: 4px; }
+  .fam-legend i.here { border: 2px solid #22c55e; }
+  .fam-legend i.onway { border: 2px dotted #9ca3af; }
+  .fam-person { display: flex; gap: 10px; align-items: center; padding: 10px; border-radius: 14px; background: var(--surface); border: 1px solid rgba(var(--white-rgb),0.08); margin-bottom: 6px; cursor: pointer; }
+  .fam-person.sel { border-color: var(--neon-cyan); box-shadow: 0 0 12px rgba(var(--neon-cyan-rgb),0.2); }
+  .fam-info { min-width: 0; flex: 1; }
+  .fam-name { font-weight: 700; font-size: 0.86rem; color: var(--text); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .fam-crew { font-family: var(--hd-mono); font-size: 0.58rem; font-weight: 500; padding: 1px 5px; border-radius: 4px; border: 1px solid rgba(var(--white-rgb),0.15); color: var(--muted); }
+  .fam-where { font-size: 0.8rem; color: var(--text); overflow-wrap: anywhere; }
+  .fam-meta { font-size: 0.68rem; color: var(--muted); overflow-wrap: anywhere; }
+  .fam-coming { color: var(--text); }
+  .fam-go { font-size: 0.74rem; font-weight: 700; padding: 7px 10px; border-radius: 10px; border: 1px solid var(--neon-cyan); background: transparent; color: var(--neon-cyan); white-space: nowrap; cursor: pointer; font-family: inherit; }
+  .fam-go.going { background: var(--neon-cyan); color: var(--black); }
+  .fam-done { font-size: 0.74rem; font-weight: 700; color: var(--neon-green); white-space: nowrap; }
   .hs-ghost { position: absolute; transform: translate(-50%,-100%); opacity: 0.35; pointer-events: none; }
   .hs-title { font-family: var(--hd-mono); font-weight: 600; font-size: 0.86rem; color: var(--neon-yellow); overflow-wrap: anywhere; }
   .hs-struck { color: var(--muted); text-decoration: line-through; }
@@ -11245,6 +11283,13 @@
   </div>
 </div>
 
+<!-- FAM map (openFamMap) -->
+<div class="bottom-sheet-overlay" id="fam-map-overlay" onclick="if(event.target===this)closeFamMap()">
+  <div class="bottom-sheet fam-sheet" role="dialog" aria-modal="true" aria-labelledby="fam-map-title">
+    <div id="fam-map-content"></div>
+  </div>
+</div>
+
 <!-- Rave Check send sheet (openRaveCheckSheet) -->
 <div class="bottom-sheet-overlay" id="rave-check-sheet-overlay" onclick="if(event.target===this)closeRaveCheckSheet()">
   <div class="bottom-sheet" role="dialog" aria-modal="true" aria-labelledby="rave-check-sheet-title">
@@ -11715,7 +11760,7 @@
 
   // App version shown in Settings — bump on every meaningful change and
   // keep in sync with the "version" field in package.json.
-  const APP_VERSION = '2.59.0';
+  const APP_VERSION = '2.60.0';
 
   // ===== SUPABASE INIT =====
   const SUPA_URL  = 'https://tvpgopciioqbqmjjjigh.supabase.co';
@@ -40715,6 +40760,7 @@
         <div class="rm-sub">${days > 1 ? `Day ${dayNum} of ${days} · ` : ''}Tips are quiet till ${escHtml(untilLabel)}</div>
       </div>
       ${mySpotCardHTML(f)}
+      ${famSpotsCardHTML(f)}
       <div class="rm-card"><div class="rm-card-title">Your schedule · up next</div>${raveModeScheduleHTML(f)}</div>
       ${raveModeBeaconHTML(f)}
       <div class="rm-all-raves">All your raves</div>
@@ -40765,10 +40811,11 @@
         ]);
         _mySpot = { spot, crewIds: (shares || []).map(s => String(s.crew_id)), heading: heading || [] };
       }
-      _mySpotLoadedAt = Date.now();
     } catch (err) {
       console.warn('loadMySpot', err);
     } finally {
+      // Also on failure, so a broken fetch waits a minute instead of re-firing on every render.
+      _mySpotLoadedAt = Date.now();
       _mySpotLoading = false;
     }
     renderRaveModePanel();
@@ -41366,7 +41413,8 @@
         : mine?.state === 'heading'
           ? `<button type="button" class="hs-go" onclick="huddleSpotHeading('${escJsAttr(spot.id)}', 'arrived')">🙌 I made it</button>
              <button type="button" onclick="huddleSpotHeading('${escJsAttr(spot.id)}', 'cancelled')">Cancel</button>`
-          : `<button type="button" class="hs-go" onclick="huddleSpotHeading('${escJsAttr(spot.id)}', 'heading')">🏃 Heading to you</button>`;
+          : `<button type="button" class="hs-go" onclick="huddleSpotHeading('${escJsAttr(spot.id)}', 'heading')">🏃 Heading to you</button>
+             <button type="button" onclick="openFamMap('${escJsAttr(spot.festival_id)}')">🗺️ FAM map</button>`;
     return `<div class="hs-card">
       <div class="hs-hd"><span class="hs-whose">${whose}</span><span class="hs-kind">${spot.mode === 'meet' ? '📍 Meeting point' : '🙋 Here now'}</span><span class="hs-live">LIVE</span></div>
       ${map}
@@ -41403,6 +41451,225 @@
     if (state === 'heading') showToast('They’ll see you’re on the way');
     else if (state === 'arrived') showToast('Nice, you found them 🙌');
     hapticSuccess();
+    if (_famOpen) loadFamSpots(getFestival(_famSpots?.festId), true);
+  }
+
+  // ===== FAM MAP =====
+  // Every live spot at the rave that you can see (yours + crewmates' through
+  // shared crews; RLS decides), on one map: the festival map, or a street map
+  // for raves without one. Crew filter chips, a list with Go / I made it, and
+  // dashed lines from friends heading to your spot. Refreshes live while open.
+  let _famSpots = null;          // { festId, at, spots: [{ spot, isMe, owner, crewIds }], heading }
+  let _famLoading = false, _famOpen = false, _famFestId = null;
+  let _famFilter = 'all', _famSel = null, _famChannel = null, _famReloadTimer = null;
+  let _famMap = null, _famMapEl = null, _famMapLayer = null, _famMapFitted = false;
+
+  function famOwner(uid) {
+    if (currentUser && uid === currentUser.id) return squad.find(r => r.isYou) || null;
+    return squad.find(r => String(r.claimedBy || '') === String(uid)) || null;
+  }
+  function famName(x) {
+    if (x.isMe) return 'You';
+    return x.owner ? displayName(x.owner).split(' ')[0] : 'A crewmate';
+  }
+  function famAvatarHTML(x, size) {
+    const o = x.owner;
+    return raverAvatarHTML(o?.avatarUrl || null, o?.gradient, o ? displayName(o) : '?', 'fam-av', `width:${size}px;height:${size}px;font-size:${Math.round(size * 0.4)}px;`);
+  }
+
+  async function loadFamSpots(f, force) {
+    if (!currentUser || !f || _famLoading) return;
+    if (!force && _famSpots && String(_famSpots.festId) === String(f.id) && Date.now() - _famSpots.at < 60000) return;
+    _famLoading = true;
+    try {
+      const { data: spots } = await sb.from('raver_spots').select('*')
+        .eq('festival_id', f.id).is('ended_at', null).gt('expires_at', new Date().toISOString());
+      const ids = (spots || []).map(s => s.id);
+      let shares = [], heading = [];
+      if (ids.length) {
+        const [a, b] = await Promise.all([
+          sb.from('raver_spot_shares').select('spot_id, crew_id').in('spot_id', ids).is('removed_at', null),
+          sb.from('raver_spot_heading').select('spot_id, user_id, guest_name, state').in('spot_id', ids).in('state', ['heading', 'arrived']),
+        ]);
+        shares = a.data || []; heading = b.data || [];
+      }
+      _famSpots = {
+        festId: f.id, at: Date.now(), heading,
+        spots: (spots || []).map(s => ({
+          spot: s, isMe: s.user_id === currentUser.id, owner: famOwner(s.user_id),
+          crewIds: [...new Set(shares.filter(x => String(x.spot_id) === String(s.id)).map(x => String(x.crew_id)))],
+        })),
+      };
+    } catch (err) {
+      console.warn('fam spots', err);
+      // Remember the attempt so a failed fetch doesn't re-fire on every render.
+      if (!_famSpots || String(_famSpots.festId) !== String(f.id)) _famSpots = { festId: f.id, at: Date.now(), spots: [], heading: [] };
+      else _famSpots.at = Date.now();
+    } finally {
+      _famLoading = false;
+    }
+    renderRaveModePanel();
+    if (_famOpen) renderFamMap();
+  }
+
+  function famSpotsCardHTML(f) {
+    loadFamSpots(f);
+    const all = _famSpots && String(_famSpots.festId) === String(f.id) ? _famSpots.spots : [];
+    const others = all.filter(x => !x.isMe);
+    return `<div class="rm-card">
+      <div class="rm-card-title">FAM spots</div>
+      <div class="fam-row-sum">
+        ${others.length
+          ? `<span class="fam-stack">${others.slice(0, 4).map(x => famAvatarHTML(x, 26)).join('')}</span><span>${others.length === 1 ? `${escHtml(famName(others[0]))} shared a spot with you` : `${others.length} friends shared a spot with you`}</span>`
+          : `<span class="rm-empty">No one’s shared a spot with you yet.</span>`}
+        ${all.length ? `<button type="button" class="fam-open" onclick="openFamMap()">🗺️ FAM map</button>` : ''}
+      </div>
+    </div>`;
+  }
+
+  function openFamMap(festId) {
+    const f = (festId && getFestival(festId)) || raveModeFestival();
+    if (!f) return;
+    _famOpen = true; _famFestId = f.id; _famFilter = 'all'; _famSel = null; _famMapFitted = false;
+    renderFamMap();
+    document.getElementById('fam-map-overlay').classList.add('open');
+    loadFamSpots(f, true);
+    if (_famChannel) { sb.removeChannel(_famChannel); _famChannel = null; }
+    if (sb && typeof sb.channel === 'function') {
+      const again = () => { clearTimeout(_famReloadTimer); _famReloadTimer = setTimeout(() => { if (_famOpen) loadFamSpots(f, true); }, 500); };
+      _famChannel = sb.channel(`fam-map-${f.id}`)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'raver_spots', filter: `festival_id=eq.${f.id}` }, again)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'raver_spot_heading' }, again)
+        .subscribe();
+    }
+  }
+  function closeFamMap() {
+    document.getElementById('fam-map-overlay').classList.remove('open');
+    _famOpen = false;
+    clearTimeout(_famReloadTimer);
+    if (_famChannel) { sb.removeChannel(_famChannel); _famChannel = null; }
+    if (_famMap) _famMap.remove();
+    _famMap = _famMapEl = _famMapLayer = null;
+  }
+  function setFamFilter(id) { _famFilter = id; renderFamMap(); }
+  function selectFamSpot(id) { _famSel = String(_famSel) === String(id) ? null : String(id); renderFamMap(); }
+
+  async function famGo(spotId, state) {
+    await huddleSpotHeading(spotId, state);
+    if (_famOpen) loadFamSpots(getFestival(_famFestId), true);
+  }
+
+  function renderFamMap() {
+    const box = document.getElementById('fam-map-content');
+    const f = getFestival(_famFestId);
+    if (!box || !f) return;
+    const loaded = _famSpots && String(_famSpots.festId) === String(f.id);
+    const all = loaded ? _famSpots.spots : [];
+    const heading = loaded ? _famSpots.heading : [];
+    const crewIds = [...new Set(all.filter(x => !x.isMe).flatMap(x => x.crewIds))].filter(id => getCrew(id));
+    if (_famFilter !== 'all' && !crewIds.includes(_famFilter)) _famFilter = 'all';
+    const shown = all.filter(x => x.isMe || _famFilter === 'all' || x.crewIds.includes(_famFilter));
+    const mine = all.find(x => x.isMe);
+    const myHeading = id => currentUser ? heading.find(h => String(h.spot_id) === String(id) && h.user_id === currentUser.id) : null;
+    const headingToMe = mine ? heading.filter(h => String(h.spot_id) === String(mine.spot.id) && h.state === 'heading') : [];
+    const ring = x => x.spot.status;
+    const pinFor = (x, size) => pinAvatarMarkerHTML(x.owner?.avatarUrl || null, x.owner?.gradient, x.owner ? displayName(x.owner) : '?', size, ring(x));
+    const tagFor = x => x.spot.mode === 'meet' && x.spot.meet_at ? `${famName(x)} · ${spotTimeLabel(x.spot.meet_at, f)}` : famName(x);
+
+    let mapHTML = '';
+    if (f.mapUrl) {
+      const onMap = shown.filter(x => x.spot.map_kind === 'festival' && x.spot.pin_x != null);
+      const trails = mine && mine.spot.map_kind === 'festival' && mine.spot.pin_x != null
+        ? headingToMe.map(h => all.find(x => x.spot.user_id === h.user_id && x.spot.map_kind === 'festival' && x.spot.pin_x != null))
+            .filter(Boolean)
+            .map(x => `<line x1="${x.spot.pin_x * 100}" y1="${x.spot.pin_y * 100}" x2="${mine.spot.pin_x * 100}" y2="${mine.spot.pin_y * 100}" stroke="#9ca3af" stroke-width="1.5" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/>`).join('')
+        : '';
+      mapHTML = `<div class="fam-map">
+        <img src="${escHtml(f.mapUrl)}" alt="${escHtml(f.name)} map">
+        <svg class="fam-trails" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${trails}</svg>
+        ${onMap.map(x => {
+          const sel = String(_famSel) === String(x.spot.id);
+          return `<button type="button" class="fam-pin${sel ? ' sel' : ''}${x.isMe ? ' me' : ''}" style="left:${x.spot.pin_x * 100}%;top:${x.spot.pin_y * 100}%;" onclick="selectFamSpot('${escJsAttr(x.spot.id)}')" aria-label="${escHtml(tagFor(x))}">
+            ${pinFor(x, sel ? 28 : 22)}<span class="fam-tag">${escHtml(tagFor(x))}</span></button>`;
+        }).join('')}
+      </div>`;
+    } else if (shown.some(x => x.spot.map_kind === 'street' && x.spot.lat != null) || (f.lat != null && f.lng != null)) {
+      mapHTML = `<div class="fam-street-host" id="fam-street-host"></div>`;
+    }
+    const offMap = f.mapUrl ? shown.filter(x => x.spot.map_kind !== 'festival') : shown.filter(x => x.spot.map_kind !== 'street');
+
+    const row = x => {
+      const sel = String(_famSel) === String(x.spot.id);
+      const mh = myHeading(x.spot.id);
+      const coming = heading.filter(h => String(h.spot_id) === String(x.spot.id) && h.state === 'heading');
+      const btn = x.isMe ? ''
+        : mh?.state === 'arrived' ? `<span class="fam-done">✓ Made it</span>`
+        : mh?.state === 'heading' ? `<button type="button" class="fam-go going" onclick="event.stopPropagation();famGo('${escJsAttr(x.spot.id)}', 'arrived')">🙌 I made it</button>`
+        : `<button type="button" class="fam-go" onclick="event.stopPropagation();famGo('${escJsAttr(x.spot.id)}', 'heading')">🏃 Go</button>`;
+      return `<div class="fam-person${sel ? ' sel' : ''}" role="button" tabindex="0" onclick="selectFamSpot('${escJsAttr(x.spot.id)}')">
+        ${famAvatarHTML(x, 34)}
+        <div class="fam-info">
+          <div class="fam-name">${escHtml(famName(x))}${x.crewIds.map(id => getCrew(id)).filter(Boolean).map(c => `<span class="fam-crew">${escHtml(c.name)}</span>`).join('')}</div>
+          <div class="fam-where">${escHtml(x.spot.note || (x.spot.map_kind === 'none' ? 'Shared a spot' : 'Pinned on the map'))}</div>
+          <div class="fam-meta">${escHtml(spotWhenLine(x.spot, f))}${x.spot.landmark ? ` · Look for: ${escHtml(x.spot.landmark)}` : ''}</div>
+          ${coming.length ? `<div class="fam-meta fam-coming">🏃 ${escHtml(coming.map(h => (currentUser && h.user_id === currentUser.id) ? 'You' : spotWhoName(h)).join(' & '))} heading ${x.isMe ? 'to you' : 'there'}</div>` : ''}
+        </div>
+        ${btn}
+      </div>`;
+    };
+
+    box.innerHTML = `
+      <div class="fam-head">
+        <div><div class="modal-title" id="fam-map-title" style="margin:0">🗺️ FAM map</div><div class="text-hint">${escHtml(f.name)} · spots shared with you</div></div>
+        <button type="button" class="fam-close" onclick="closeFamMap()" aria-label="Close the FAM map">✕</button>
+      </div>
+      ${crewIds.length > 1 ? `<div class="fam-filters">
+        <button type="button" class="${_famFilter === 'all' ? 'on' : ''}" onclick="setFamFilter('all')">All crews</button>
+        ${crewIds.map(id => `<button type="button" class="${_famFilter === id ? 'on' : ''}" onclick="setFamFilter('${escJsAttr(id)}')">${escHtml(getCrew(id).name)}</button>`).join('')}
+      </div>` : ''}
+      ${!loaded ? `<div class="rm-empty" style="padding:24px 0;text-align:center">Loading spots…</div>` : !shown.length
+        ? `<div class="rm-empty" style="padding:24px 0;text-align:center">No live spots at ${escHtml(f.name)} right now. Drop yours so your FAM can find you.</div>`
+        : `${mapHTML}
+          <div class="fam-legend"><span><i class="here"></i>Here now</span><span><i class="onway"></i>On the way / meet later</span>${headingToMe.length ? '<span>- - heading to you</span>' : ''}</div>
+          ${shown.map(row).join('')}
+          ${offMap.length && mapHTML ? `<div class="text-hint" style="margin-top:6px">${offMap.length === 1 ? '1 spot is' : `${offMap.length} spots are`} described in words, so ${offMap.length === 1 ? 'it isn’t' : 'they aren’t'} on the map.</div>` : ''}`}`;
+    mountFamStreetMap(shown);
+  }
+
+  // Raves without a festival map: Leaflet with every street spot.
+  function mountFamStreetMap(shown) {
+    const host = document.getElementById('fam-street-host');
+    if (!host) { if (_famMap) { _famMap.remove(); _famMap = _famMapEl = _famMapLayer = null; } return; }
+    loadLeaflet().then(() => {
+      const h = document.getElementById('fam-street-host');
+      if (typeof L === 'undefined' || !h || !_famOpen) return;
+      const f = getFestival(_famFestId);
+      const pts = shown.filter(x => x.spot.map_kind === 'street' && x.spot.lat != null);
+      if (!_famMap) {
+        _famMapEl = document.createElement('div');
+        _famMapEl.className = 'fam-street-map citymap';
+        h.appendChild(_famMapEl);
+        const c = pts.length ? [Number(pts[0].spot.lat), Number(pts[0].spot.lng)] : [Number(f.lat), Number(f.lng)];
+        _famMap = L.map(_famMapEl).setView(c, 16);
+        addBasemapTiles(_famMap);
+        _famMapLayer = L.layerGroup().addTo(_famMap);
+      } else {
+        h.appendChild(_famMapEl);
+      }
+      _famMapLayer.clearLayers();
+      pts.forEach(x => {
+        const sel = String(_famSel) === String(x.spot.id);
+        const size = sel ? 28 : 22;
+        const html = `${pinAvatarMarkerHTML(x.owner?.avatarUrl || null, x.owner?.gradient, x.owner ? displayName(x.owner) : '?', size, x.spot.status)}<span class="fam-tag">${escHtml(famName(x))}</span>`;
+        L.marker([Number(x.spot.lat), Number(x.spot.lng)], { icon: L.divIcon({ html, className: 'ms-leaflet-pin fam-leaflet-pin', iconSize: [size + 10, size + 30], iconAnchor: [(size + 10) / 2, size + 18] }) })
+          .on('click', () => selectFamSpot(x.spot.id)).addTo(_famMapLayer);
+      });
+      if (!_famMapFitted && pts.length > 1 && typeof L.latLngBounds === 'function') {
+        _famMap.fitBounds(L.latLngBounds(pts.map(x => [Number(x.spot.lat), Number(x.spot.lng)])), { padding: [30, 30], maxZoom: 17 });
+        _famMapFitted = true;
+      }
+      setTimeout(() => _famMap && _famMap.invalidateSize(), 0);
+    }).catch(() => {});
   }
 
   // Open (unassigned, not done) Rave Plan tasks per crew+rave, for the lead's
