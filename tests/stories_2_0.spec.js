@@ -132,11 +132,19 @@ test.describe('Story 02 · Jules, solo Lead a few days in', () => {
     d.__rpc = { claim_realm_discovery: true };
     const today = new Date(); const iso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
     d.festivals.push({ id: 'f-today', name: 'Tonight Rave', date: iso, location: 'Here', deleted_at: null });
+    d.raver_festivals.push({ raver_id: 'r-you', festival_id: 'f-today' });
     await bootAuthedApp(page, { sessionOver: { user_metadata: { guidance: freshGuidance(3 * DAY) } }, data: d });
-    const card = await page.evaluate(() => raveNudgeHTML(getFestival('f-today')));
-    expect(card).toContain('Switch on Rave mode?');
-    await page.evaluate(() => raveModeOn('f-today'));
-    expect(await page.evaluate(() => raveNudgeHTML(getFestival('f-today')))).toContain('RAVE MODE ON');
+    // The ask moved from the rave card to the top of the Raves tab.
+    expect(await page.evaluate(() => raveNudgeHTML(getFestival('f-today')))).toBe('');
+    await page.evaluate(() => switchTab('events'));
+    await closeSheets(page);
+    await expect(page.locator('#rave-mode-panel')).toContainText('Switch on Rave mode?');
+    await expect(page.locator('#rave-mode-panel')).toContainText('TONIGHT RAVE DAY');
+    await page.locator('#rave-mode-panel >> text=Turn on Rave mode').click();
+    await expect(page.locator('#rave-mode-panel .rm-hero')).toContainText('Tonight Rave');
+    await expect(page.locator('#rave-mode-panel')).toContainText('Your schedule · up next');
+    await expect(page.locator('.nav-tab.c-raves .tab-label-full')).toHaveText('Rave mode');
+    await expect(page.locator('.nav-tab.c-raves .rm-tab-dot')).toHaveCount(1);
     await page.evaluate(() => switchTab('checklist'));
     await page.waitForTimeout(400);
     await expect(page.locator('.gk-banner')).toHaveCount(0);
@@ -148,6 +156,48 @@ test.describe('Story 02 · Jules, solo Lead a few days in', () => {
     // Urgent things still get through in Rave mode.
     expect(await page.evaluate(() => gkCanInterrupt({ urgent: true }))).toBe(true);
     expect(await page.evaluate(() => gkCanInterrupt({ kind: 'intro' }))).toBe(false);
+    // Turning it off puts the tab back and ends your spot.
+    await page.evaluate(() => switchTab('events'));
+    await page.locator('#rave-mode-panel >> text=Turn off').click();
+    await expect(page.locator('.nav-tab.c-raves .tab-label-full')).toHaveText('Raves');
+    await expect(page.locator('.nav-tab.c-raves .rm-tab-dot')).toHaveCount(0);
+    const ended = await page.evaluate(() => window.__store.__rpcCalls.some(c => c.fn === 'end_my_spot' && c.args.p_reason === 'rave_mode_off'));
+    expect(ended).toBe(true);
+  });
+
+  test('Rave mode: an Interested rave gets the offer, and Not now hides it', async ({ page }) => {
+    const errors = collectPageErrors(page);
+    const d = seedData();
+    const today = new Date(); const iso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+    d.festivals.push({ id: 'f-today', name: 'Tonight Rave', date: iso, location: 'Here', deleted_at: null });
+    d.raver_festival_interest.push({ raver_id: 'r-you', festival_id: 'f-today' });
+    await bootAuthedApp(page, { sessionOver: { user_metadata: { guidance: freshGuidance(3 * DAY) } }, data: d });
+    await page.evaluate(() => switchTab('events'));
+    await closeSheets(page);
+    await expect(page.locator('#rave-mode-panel')).toContainText('Switch on Rave mode?');
+    await page.locator('#rave-mode-panel >> text=Not now').click();
+    await expect(page.locator('#rave-mode-panel')).toBeEmpty();
+    expect(errors).toEqual([]);
+  });
+
+  test('Rave mode: the app opens on the Raves tab while it is on', async ({ page }) => {
+    const errors = collectPageErrors(page);
+    const d = seedData();
+    const today = new Date(); const iso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+    d.festivals.push({ id: 'f-today', name: 'Tonight Rave', date: iso, location: 'Here', deleted_at: null });
+    d.raver_festivals.push({ raver_id: 'r-you', festival_id: 'f-today' });
+    const on = { ...freshGuidance(3 * DAY), rave_mode: { festival_id: 'f-today', until: Date.now() + 3600000 } };
+    await bootAuthedApp(page, { sessionOver: { user_metadata: { guidance: on } }, data: d });
+    await expect(page.locator('#page-events')).toHaveClass(/active/);
+    await expect(page.locator('#rave-mode-panel .rm-hero')).toContainText('Tonight Rave');
+    await expect(page.locator('.nav-tab.c-raves .tab-label-full')).toHaveText('Rave mode');
+    // A Rave day / spot push (?ravemode=) brings you back from another tab.
+    await page.evaluate(() => switchTab('crews'));
+    const opened = await page.evaluate(() => { localStorage.setItem('pendingRaveModeSlug', 'tonight-rave'); return processPendingRaveMode(); });
+    expect(opened).toBe(true);
+    await expect(page.locator('#page-events')).toHaveClass(/active/);
+    expect(await page.evaluate(() => localStorage.getItem('pendingRaveModeSlug'))).toBeNull();
+    expect(errors).toEqual([]);
   });
 
   test('Rave Plan: a new plan starts from a template, and the Lead gets one plan check', async ({ page }) => {
