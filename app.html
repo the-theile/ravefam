@@ -11786,7 +11786,7 @@
 
   // App version shown in Settings — bump on every meaningful change and
   // keep in sync with the "version" field in package.json.
-  const APP_VERSION = '2.61.0';
+  const APP_VERSION = '2.62.0';
 
   // ===== SUPABASE INIT =====
   const SUPA_URL  = 'https://tvpgopciioqbqmjjjigh.supabase.co';
@@ -46375,14 +46375,42 @@
     vendor_spot_posted: 'Posted a vendor spot',
     game_plan_safety_role: 'Took a safety role in a Game Plan',
     account_tenure_bonus: 'Loyalty bonus for sticking around',
-    fam_pin_individual_bonus: 'Earned an individual FAM Pin'
+    fam_pin_individual_bonus: 'Earned an individual FAM Pin',
+    daily_drop_played: 'Played the Daily Drop',
+    daily_drop_correct: 'Nailed the Daily Drop, no hint',
+    daily_drop_correct_hint: 'Got the Daily Drop with a hint',
+    mission_ready: 'Your whole crew locked in on a Mission Briefing'
   };
+  // Rows written since 2.62.0's migration (and backfilled older ones) carry the
+  // point event's source_id + metadata, so the reason can name the rave or crew
+  // and link to it. The word before the name reads naturally per type.
+  const NOTIF_POINTS_RAVE_PREP = {
+    festival_solo: 'at', festival_shared: 'at', crew_bridge_rave: 'at', beacon_checkin: 'at',
+    festival_early_rsvp: 'for', sets_synced: 'for'
+  };
+  const NOTIF_POINTS_CREW_TYPES = ['crew_created', 'crew_joined', 'crew_full_roster', 'crew_milestone_festivals'];
+  const NOTIF_POINTS_REALMS = { crews: 'Crews', raves: 'Raves', stats: 'Stats', ravers: 'Ravers', village: 'Vendor Village' };
   function notifPointsWhy(n) {
     const t = n.type === 'points_earned' && n.data && n.data.event_type;
-    if (!t) return '';
-    if (NOTIF_POINTS_WHY[t]) return NOTIF_POINTS_WHY[t];
-    const row = (_plurEventTypesCache || []).find(e => e.event_type === t);
-    return row ? row.description : '';
+    if (!t) return { text: '', link: null };
+    const d = n.data, meta = d.meta || {}, src = d.source_id ? String(d.source_id) : '';
+    let text = NOTIF_POINTS_WHY[t] || ((_plurEventTypesCache || []).find(e => e.event_type === t) || {}).description || '';
+    let link = null;
+    if (t === 'rave_milestone' && meta.raves) text = `Hit ${meta.raves} rave${meta.raves === 1 ? '' : 's'}`;
+    if (t === 'realm_discovered' && NOTIF_POINTS_REALMS[meta.realm]) text = `Discovered ${NOTIF_POINTS_REALMS[meta.realm]}`;
+    if (NOTIF_POINTS_RAVE_PREP[t] && src) {
+      const f = festivals.find(x => String(x.id) === src);
+      if (f && f.name) { text += ` ${NOTIF_POINTS_RAVE_PREP[t]} ${f.name}`; link = { t: f.name, k: 'rave', id: f.id }; }
+    } else if (NOTIF_POINTS_CREW_TYPES.includes(t) && src) {
+      const c = getCrew(src);
+      if (c && c.name) {
+        text = t === 'crew_milestone_festivals' && meta.raves_together
+          ? `${c.name} hit ${meta.raves_together} raves together`
+          : `${text}: ${c.name}`;
+        link = { t: c.name, k: 'crew', id: c.id };
+      }
+    }
+    return { text, link };
   }
 
   function notifLinkHTML(l, innerHtml) {
@@ -46640,7 +46668,7 @@
     } else {
       ({ html: messageHtml, linked } = linkifyNotifMessage(e.text, notifLinkTargets(n)));
       const why = notifPointsWhy(n);
-      if (why) moreHtml = `<div class="notif-more">${escHtml(why)}</div>`;
+      if (why.text) moreHtml = `<div class="notif-more">${linkifyNotifMessage(why.text, why.link ? [why.link] : []).html}</div>`;
     }
     const buttons = grouped ? [] : notifActionButtons(n);
     const actionsHtml = buttons.length

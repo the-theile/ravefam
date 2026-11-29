@@ -183,4 +183,22 @@ test.describe('PLUR points notification links', () => {
     await expect(page.locator('#notif-list .notif-link')).toHaveCount(0);
     await expect(page.locator('#notif-list')).toContainText('+10 Peace points');
   });
+  test('the reason names the rave and links to it', async ({ page }) => {
+    await bootAuthedApp(page);
+    await seedPoints(page, { track: 'love', event_type: 'festival_shared', source_id: 'f1' });
+    const more = page.locator('#notif-list .notif-more');
+    await expect(more).toHaveText('Raved together with a crewmate at Tomorrowland');
+    const link = more.locator('.notif-link');
+    await expect(link).toHaveAttribute('data-nl-kind', 'rave');
+    await expect(link).toHaveAttribute('data-nl-id', 'f1');
+  });
+
+  test('Daily Drop and metadata-driven reasons read specifically', async ({ page }) => {
+    await bootAuthedApp(page);
+    await seedPoints(page, { track: 'unity', event_type: 'daily_drop_played', meta: { date: '2026-11-28' } });
+    await expect(page.locator('#notif-list .notif-more')).toHaveText('Played the Daily Drop');
+    await page.evaluate(() => { _notifications.length = 0; });
+    await seedPoints(page, { event_type: 'rave_milestone', meta: { raves: 5 } });
+    await expect(page.locator('#notif-list .notif-more')).toHaveText('Hit 5 raves');
+  });
 });
