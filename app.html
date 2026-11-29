@@ -1549,6 +1549,25 @@
   .ms-gps { background: rgba(59,130,246,0.12); border: 1px solid #3b82f6; color: #93c5fd; border-radius: 10px; padding: 8px 12px; font-size: 0.8rem; font-weight: 700; cursor: pointer; font-family: inherit; }
   .ms-gps:disabled { opacity: 0.6; cursor: default; }
   .ms-leaflet-pin { background: none; border: 0; }
+  /* Share my spot outside RaveFAM (spotShareCardHTML): the card is captured with html2canvas */
+  .ss-wrap { display: flex; justify-content: center; }
+  .ss-card { width: 340px; max-width: 100%; background: #0b0b12; border-radius: 18px; overflow: hidden; border: 1.5px solid rgba(var(--neon-pink-rgb),0.6); box-shadow: 0 0 24px rgba(var(--neon-pink-rgb),0.25); color: var(--text); }
+  .ss-hd { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 9px 12px; background: linear-gradient(90deg, rgba(var(--neon-pink-rgb),0.25), rgba(var(--neon-purple-rgb),0.2)); }
+  .ss-brand { font-family: 'Urbanist', 'Outfit', sans-serif; font-weight: 900; letter-spacing: 1px; font-size: 0.82rem; }
+  .ss-brand b { color: var(--neon-pink); }
+  .ss-fest { font-family: var(--hd-mono); font-size: 0.64rem; color: #dcdcea; text-align: right; }
+  .ss-map { position: relative; overflow: hidden; }
+  .ss-map > img { display: block; width: 100%; }
+  .ss-map .ms-osm { border-radius: 0; }
+  .ss-body { padding: 10px 12px 8px; display: flex; flex-direction: column; gap: 4px; }
+  .ss-who { display: flex; align-items: center; gap: 8px; font-size: 0.8rem; font-weight: 700; }
+  .ss-title { font-family: 'Outfit', sans-serif; font-weight: 800; color: var(--neon-yellow); font-size: 1.08rem; line-height: 1.2; margin-top: 4px; overflow-wrap: anywhere; }
+  .ss-when { font-size: 0.76rem; color: #c9c7e0; }
+  .ss-lm { display: flex; gap: 8px; align-items: center; margin-top: 6px; font-size: 0.78rem; background: rgba(var(--neon-purple-rgb),0.1); border: 1px solid rgba(var(--neon-purple-rgb),0.35); border-radius: 10px; padding: 6px; overflow-wrap: anywhere; }
+  .ss-lm img { width: 42px; height: 42px; border-radius: 8px; object-fit: cover; flex-shrink: 0; }
+  .ss-lm b { display: block; font-family: var(--hd-mono); font-size: 0.56rem; color: var(--neon-purple); letter-spacing: 0.6px; }
+  .ss-ft { font-family: var(--hd-mono); font-size: 0.6rem; color: var(--muted); padding: 8px 12px 10px; border-top: 1px solid rgba(var(--white-rgb),0.08); overflow-wrap: anywhere; }
+  .ss-msg { margin-top: 14px; background: var(--surface); border: 1px solid rgba(var(--white-rgb),0.08); border-radius: 12px; padding: 10px 12px; font-size: 0.84rem; line-height: 1.45; color: var(--text); overflow-wrap: anywhere; }
   /* FAM map (renderFamMap) + FAM spots card */
   .fam-row-sum { display: flex; align-items: center; gap: 10px; font-size: 0.84rem; color: var(--text); flex-wrap: wrap; }
   .fam-stack { display: inline-flex; }
@@ -11283,6 +11302,13 @@
   </div>
 </div>
 
+<!-- Share my spot outside RaveFAM (openSpotShare) -->
+<div class="bottom-sheet-overlay" id="spot-share-overlay" onclick="if(event.target===this)closeSpotShare()">
+  <div class="bottom-sheet modal-scroll-sm" role="dialog" aria-modal="true" aria-labelledby="spot-share-title">
+    <div id="spot-share-content"></div>
+  </div>
+</div>
+
 <!-- FAM map (openFamMap) -->
 <div class="bottom-sheet-overlay" id="fam-map-overlay" onclick="if(event.target===this)closeFamMap()">
   <div class="bottom-sheet fam-sheet" role="dialog" aria-modal="true" aria-labelledby="fam-map-title">
@@ -11760,7 +11786,7 @@
 
   // App version shown in Settings — bump on every meaningful change and
   // keep in sync with the "version" field in package.json.
-  const APP_VERSION = '2.60.0';
+  const APP_VERSION = '2.61.0';
 
   // ===== SUPABASE INIT =====
   const SUPA_URL  = 'https://tvpgopciioqbqmjjjigh.supabase.co';
@@ -40889,6 +40915,7 @@
       <div class="ms-acts">
         <button type="button" onclick="openSpotSheet()">Move</button>
         <button type="button" onclick="extendMySpot()">+1 hour</button>
+        <button type="button" onclick="openSpotShare()">Share ↗</button>
         <button type="button" class="ms-clear" onclick="clearMySpot()">Clear</button>
       </div>
     </div>`;
@@ -41406,7 +41433,8 @@
     const mine = currentUser ? entry.heading.find(h => h.user_id === currentUser.id) : null;
     const actions = isMine
       ? `<button type="button" onclick="openSpotSheet({ festId: '${escJsAttr(spot.festival_id)}' })">Move</button>
-         <button type="button" onclick="extendMySpot()">+1 hour</button>
+         <button type="button" onclick="extendMySpot()" aria-label="Keep my spot up 1 hour longer">+1h</button>
+         <button type="button" onclick="openSpotShareFromHuddle()">Share ↗</button>
          <button type="button" class="hs-danger" onclick="clearMySpot()">Clear</button>`
       : mine?.state === 'arrived'
         ? `<button type="button" class="hs-done" disabled>✓ You made it</button>`
@@ -41670,6 +41698,178 @@
       }
       setTimeout(() => _famMap && _famMap.invalidateSize(), 0);
     }).catch(() => {});
+  }
+
+  // ===== SHARE MY SPOT (outside RaveFAM) =====
+  // Your own spot as an image + the live link (myravefam.com/s/<token>, see
+  // api/spot.js) for friends who aren't on RaveFAM. The image is rendered in
+  // the background as soon as the sheet opens (html2canvas), because iOS only
+  // lets navigator.share run as the direct result of the tap: same reason as
+  // prepareRaveShareImage. The link always shows the spot as it is now and
+  // stops working when the spot ends; the image can't be taken back.
+  const SPOT_LINK_ORIGIN = 'https://myravefam.com';
+  let _spotShare = null;         // { url, note, blob, token, busy }
+
+  async function openSpotShare() {
+    const ms = _mySpot;
+    if (!ms || !currentUser) { toastError('Drop your spot first.'); return; }
+    const { data, error } = await sb.rpc('my_spot_link');
+    if (error || !data || !data.token) { toastError(String(error?.message || '').includes('no_live_spot') ? 'Your spot has ended.' : 'Couldn’t get your spot link. Try again.'); return; }
+    _spotShare = { url: `${SPOT_LINK_ORIGIN}/s/${data.token}`, note: ms.spot.note || '', blob: null, token: 0 };
+    renderSpotShare();
+    document.getElementById('spot-share-overlay').classList.add('open');
+    prepareSpotShareImage();
+  }
+  // The Huddle card can be tapped before the Rave mode card has loaded your spot.
+  async function openSpotShareFromHuddle() {
+    if (!_mySpot) await loadMySpot(true);
+    openSpotShare();
+  }
+  function closeSpotShare() {
+    document.getElementById('spot-share-overlay').classList.remove('open');
+    if (_spotShare) _spotShare.token++;
+    _spotShare = null;
+  }
+
+  function spotShareText(s) {
+    return `Meet me here 👇${s.note ? ' ' + s.note : ''}\n${s.url}`;
+  }
+
+  function spotShareCardHTML() {
+    const ms = _mySpot;
+    const s = ms.spot;
+    const f = getFestival(s.festival_id);
+    const me = squad.find(r => r.isYou);
+    const name = me ? displayName(me).split(' ')[0] : 'Me';
+    const pin = pinAvatarMarkerHTML(me?.avatarUrl || null, me?.gradient, me ? displayName(me) : 'Me', 30, s.status);
+    let map = '';
+    if (s.map_kind === 'festival' && f?.mapUrl && s.pin_x != null) {
+      map = `<div class="ss-map"><img src="${escHtml(f.mapUrl)}" alt="" crossorigin="anonymous">
+        <div style="position:absolute;left:${s.pin_x * 100}%;top:${s.pin_y * 100}%;transform:translate(-50%,-100%);">${pin}</div></div>`;
+    } else if (s.map_kind === 'street' && s.lat != null) {
+      map = `<div class="ss-map">${osmStaticMapHTML(Number(s.lat), Number(s.lng), 340, 200, 17, pin)}</div>`;
+    }
+    const d = f && festDate(f), days = Math.max(1, Number(f?.days) || 1);
+    const dayNum = d ? Math.min(days, Math.max(1, Math.floor((TODAY - d) / 86400000) + 1)) : 1;
+    const until = spotTimeLabel(s.expires_at, f);
+    return `<div class="ss-card" id="spot-share-card">
+      <div class="ss-hd"><span class="ss-brand">RAVE<b>FAM</b></span><span class="ss-fest">${escHtml(f?.name || '')}${days > 1 ? ` · Day ${dayNum}` : ''}</span></div>
+      ${map}
+      <div class="ss-body">
+        <div class="ss-who">${raverAvatarHTML(me?.avatarUrl || null, me?.gradient, me ? displayName(me) : 'Me', 'fam-av', 'width:28px;height:28px;font-size:11px;')}<span>${escHtml(name)}’s ${s.mode === 'meet' ? 'meeting point' : 'spot'}</span></div>
+        <div class="ss-title">${escHtml(s.note || (map ? 'Pinned on the map' : 'Ask me where'))}</div>
+        <div class="ss-when">${s.mode === 'meet' && s.meet_at ? `Meet at ${escHtml(spotTimeLabel(s.meet_at, f))}` : `Here now · as of ${escHtml(spotTimeLabel(new Date().toISOString(), f))}`}</div>
+        ${(s.landmark || s.landmark_photo_url) ? `<div class="ss-lm">${s.landmark_photo_url ? `<img src="${escHtml(s.landmark_photo_url)}" alt="" crossorigin="anonymous">` : ''}<span><b>LOOK FOR</b>${escHtml(s.landmark || 'See photo')}</span></div>` : ''}
+      </div>
+      <div class="ss-ft">${escHtml(_spotShare.url.replace(/^https:\/\//, ''))} · live until ${escHtml(until)}</div>
+    </div>`;
+  }
+
+  function renderSpotShare() {
+    const box = document.getElementById('spot-share-content');
+    if (!box || !_spotShare || !_mySpot) return;
+    const s = _spotShare;
+    box.innerHTML = `
+      <div class="modal-title" id="spot-share-title">Share outside RaveFAM</div>
+      <div class="text-hint" style="margin:-6px 0 12px">For friends who aren’t on the app</div>
+      <div class="ss-wrap">${spotShareCardHTML()}</div>
+      <div class="ss-msg"><span class="ms-label" style="margin:0 0 4px">Message</span>${escHtml(spotShareText(s)).replace(/\n/g, '<br>')}</div>
+      <div class="text-hint" style="margin-top:8px;line-height:1.5">The image stays in their messages. The link stops working when your spot ends.</div>
+      <div class="modal-actions">
+        <button class="btn btn-ghost" style="flex:1;" onclick="copySpotLink()">🔗 Copy link</button>
+        <button class="btn btn-primary" style="flex:2;" id="spot-share-btn" onclick="shareSpotNow()" ${s.blob ? '' : 'disabled'}>${s.blob ? '📲 Share image + link' : s.failed ? '📤 Share link' : 'Preparing…'}</button>
+      </div>`;
+    const btn = document.getElementById('spot-share-btn');
+    if (btn && s.failed) btn.disabled = false;
+  }
+
+  async function prepareSpotShareImage() {
+    const s = _spotShare;
+    if (!s) return;
+    const token = ++s.token;
+    await ensureHtml2Canvas();
+    const card = document.getElementById('spot-share-card');
+    if (!card || typeof html2canvas === 'undefined' || _spotShare !== s) { if (_spotShare === s) { s.failed = true; renderSpotShare(); } return; }
+    try {
+      await waitForCardImages(card, 6000);
+      if (s.token !== token) return;
+      await inlineCardImagesAsBlobs(card, 8000);
+      if (s.token !== token) return;
+      // html2canvas ignores object-fit: draw avatar photos as backgrounds instead.
+      card.querySelectorAll('img.avatar-fill').forEach(img => {
+        const wrap = img.parentElement;
+        wrap.style.backgroundImage = `url('${img.src}')`;
+        wrap.style.backgroundSize = 'cover';
+        wrap.style.backgroundPosition = 'center';
+        img.remove();
+      });
+      const canvas = await withTimeout(html2canvas(card, {
+        backgroundColor: '#0b0b12', scale: 2, useCORS: true, logging: false,
+        ignoreElements: (el) => {
+          if (document.head.contains(el) || el === document.head) return false;
+          return el.tagName === 'VIDEO' || (el !== card && !card.contains(el) && !el.contains(card));
+        },
+      }), 15000, 'Rendering the spot card');
+      if (s.token !== token) return;
+      const blob = await withTimeout(new Promise(resolve => canvas.toBlob(resolve, 'image/png')), 5000, 'Generating the image');
+      if (s.token !== token || _spotShare !== s) return;
+      if (!blob) throw new Error('no blob');
+      s.blob = blob;
+      const btn = document.getElementById('spot-share-btn');
+      if (btn) { btn.disabled = false; btn.textContent = '📲 Share image + link'; }
+    } catch (err) {
+      console.warn('spot share image', err);
+      if (_spotShare === s) {
+        s.failed = true;
+        const btn = document.getElementById('spot-share-btn');
+        if (btn) { btn.disabled = false; btn.textContent = '📤 Share link'; }
+      }
+    }
+  }
+
+  // Synchronous up to navigator.share, so iOS counts it as the tap's own action.
+  function shareSpotNow() {
+    const s = _spotShare;
+    if (!s) return;
+    const text = spotShareText(s);
+    if (s.blob) {
+      const file = new File([s.blob], 'my-spot.png', { type: 'image/png' });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        navigator.share({ files: [file], text, title: 'My spot · RaveFAM' })
+          .then(() => closeSpotShare())
+          .catch(e => { if (!e || e.name !== 'AbortError') shareSpotLinkFallback(s, text); });
+        return;
+      }
+    }
+    shareSpotLinkFallback(s, text);
+  }
+
+  function shareSpotLinkFallback(s, text) {
+    if (navigator.share) {
+      navigator.share({ text, title: 'My spot · RaveFAM' })
+        .then(() => closeSpotShare())
+        .catch(e => { if (!e || e.name !== 'AbortError') copySpotLink(); });
+      return;
+    }
+    copySpotLink();
+    if (s.blob) {
+      // Desktop: hand over the image as a download too.
+      const url = URL.createObjectURL(s.blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = 'my-spot.png'; a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    }
+  }
+
+  function copySpotLink() {
+    const s = _spotShare;
+    if (!s) return;
+    const done = () => showToast('Link copied. It stops working when your spot ends.');
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(spotShareText(s)).then(done, () => toastError('Couldn’t copy. Press and hold the link to copy it.'));
+    } else {
+      toastError('Couldn’t copy. Press and hold the link to copy it.');
+    }
   }
 
   // Open (unassigned, not done) Rave Plan tasks per crew+rave, for the lead's

@@ -159,7 +159,7 @@ test.describe('My Spot', () => {
     await expect(card.locator('img')).toHaveCount(0);
   });
 
-  test('your own card has Move / +1 hour / Clear, and a live update changes it in place', async ({ page }) => {
+  test('your own card has Move / +1h / Share / Clear, and a live update changes it in place', async ({ page }) => {
     const d = huddleData();
     d.raver_spots[0].user_id = TEST_UID;
     d.huddle_messages[0].sender_id = TEST_UID;
@@ -167,7 +167,8 @@ test.describe('My Spot', () => {
     const card = page.locator('.hs-card').filter({ hasText: 'LIVE' }).first();
     await expect(card).toContainText('Your spot');
     await expect(card.getByRole('button', { name: 'Move' })).toBeVisible();
-    await expect(card.getByRole('button', { name: '+1 hour' })).toBeVisible();
+    await expect(card.getByRole('button', { name: 'Keep my spot up 1 hour longer' })).toHaveText('+1h');
+    await expect(card.getByRole('button', { name: 'Share ↗' })).toBeVisible();
     await expect(card.getByRole('button', { name: 'Clear' })).toBeVisible();
     // Moved from another device: realtime refetches and the card shows MOVED.
     await page.evaluate(() => {
@@ -324,5 +325,28 @@ test.describe('My Spot', () => {
     await card.getByRole('button', { name: '🗺️ FAM map' }).click();
     await expect(page.locator('#fam-map-overlay')).toHaveClass(/open/);
     await expect(page.locator('#fam-map-overlay')).toContainText('Bass Tent rail');
+  });
+
+  // ── Share outside RaveFAM (2.61.0) ──
+  test('Share ↗ on your spot opens the share sheet: card, live link message, Copy link', async ({ page }) => {
+    const errors = collectPageErrors(page);
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    const d = famData();
+    d.__rpc = { my_spot_link: { token: '0123456789abcdef', spot_id: 's-me', expires_at: new Date(Date.now() + 7200000).toISOString() } };
+    await bootAuthedApp(page, { sessionOver: { user_metadata: { guidance: guidance(true) } }, data: d });
+    await page.evaluate(() => loadMySpot(true));
+    await page.locator('#rave-mode-panel .ms-live').getByRole('button', { name: 'Share ↗' }).click();
+    const sheet = page.locator('#spot-share-overlay');
+    await expect(sheet).toHaveClass(/open/);
+    await expect(sheet.locator('#spot-share-card')).toContainText('Main Stage sound booth');
+    await expect(sheet.locator('#spot-share-card')).toContainText('myravefam.com/s/0123456789abcdef');
+    await expect(sheet.locator('.ss-msg')).toContainText('Meet me here 👇 Main Stage sound booth');
+    await expect(sheet).toContainText('The image stays in their messages. The link stops working when your spot ends.');
+    // Whether or not the image renders here, the button ends up usable.
+    await expect(page.locator('#spot-share-btn')).toBeEnabled({ timeout: 20000 });
+    await sheet.getByRole('button', { name: '🔗 Copy link' }).click();
+    await expect(page.locator('#toast')).toContainText('Link copied');
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('Meet me here 👇 Main Stage sound booth\nhttps://myravefam.com/s/0123456789abcdef');
+    expect(errors).toEqual([]);
   });
 });
