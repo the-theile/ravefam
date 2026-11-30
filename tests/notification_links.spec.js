@@ -202,3 +202,49 @@ test.describe('PLUR points notification links', () => {
     await expect(page.locator('#notif-list .notif-more')).toHaveText('Hit 5 raves');
   });
 });
+
+test.describe('PLUR points grouping', () => {
+  /** Seed several points rows at once and render them. */
+  async function seedMany(page, rows) {
+    await page.evaluate(rs => {
+      _notifications.length = 0;
+      rs.forEach((r, i) => _notifications.push({
+        id: 'np-' + i, timestamp: Date.now() - i * 1000, read: false, type: 'points_earned', ...r,
+      }));
+      openNotifDrawer();
+    }, rows);
+  }
+
+  test('points from one rave fold into a single row with the total', async ({ page }) => {
+    await bootAuthedApp(page);
+    await seedMany(page, [
+      { message: '💗 +20 Love points', data: { track: 'love', amount: 20, event_type: 'festival_shared', source_id: 'f1' } },
+      { message: '✊ +15 Unity points', data: { track: 'unity', amount: 15, event_type: 'crew_bridge_rave', source_id: 'f1' } },
+    ]);
+    const rows = page.locator('#notif-list .notif-row:not(.notif-sub-row)');
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first().locator('.notif-text')).toHaveText('+35 PLUR points at Tomorrowland');
+    await expect(rows.first().locator('.notif-more')).toContainText('Raved together with a crewmate · Raved with more than one of your crews');
+    await rows.first().locator('.notif-more-btn').click();
+    await expect(page.locator('#notif-list .notif-sub-row')).toHaveCount(2);
+  });
+
+  test('Daily Drop points fold into one row per week', async ({ page }) => {
+    await bootAuthedApp(page);
+    const mk = date => ({ message: '✊ +5 Unity points', data: { track: 'unity', amount: 5, event_type: 'daily_drop_played', meta: { date } } });
+    await seedMany(page, [mk('a'), mk('b'), mk('c')]);
+    const rows = page.locator('#notif-list .notif-row:not(.notif-sub-row)');
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first().locator('.notif-text')).toHaveText('+15 Unity points from the Daily Drop');
+    await expect(rows.first().locator('.notif-more')).toContainText('Played 3 days this week');
+  });
+
+  test('a lone points row still renders on its own', async ({ page }) => {
+    await bootAuthedApp(page);
+    await seedMany(page, [
+      { message: '💗 +20 Love points', data: { track: 'love', amount: 20, event_type: 'festival_shared', source_id: 'f1' } },
+    ]);
+    await expect(page.locator('#notif-list .notif-text').first()).toHaveText('+20 Love points');
+    await expect(page.locator('#notif-list .notif-more-btn')).toHaveCount(0);
+  });
+});

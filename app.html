@@ -11786,7 +11786,7 @@
 
   // App version shown in Settings — bump on every meaningful change and
   // keep in sync with the "version" field in package.json.
-  const APP_VERSION = '2.62.0';
+  const APP_VERSION = '2.63.0';
 
   // ===== SUPABASE INIT =====
   const SUPA_URL  = 'https://tvpgopciioqbqmjjjigh.supabase.co';
@@ -46630,16 +46630,64 @@
     return { key: `${new Date(n.timestamp).toDateString()}|${n.type || ''}|${tpl}`, tpl, name };
   }
 
+  // Points fold too: everything one rave earned you that day becomes one row
+  // ("+35 PLUR points at Tapesgiving"), and Daily Drop points one row per week.
+  function notifWeekStart(ts) {
+    const d = new Date(ts); d.setHours(0, 0, 0, 0);
+    d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); // Monday
+    return d;
+  }
+  function notifPointsGroupKey(n) {
+    const d = n.type === 'points_earned' && n.data;
+    if (!d || !d.event_type || !PLUR_TRACK_META[d.track]) return null;
+    if (d.event_type.startsWith('daily_drop_')) {
+      return { key: `pts|drop|${notifWeekStart(n.timestamp).toDateString()}`, kind: 'drop' };
+    }
+    if (NOTIF_POINTS_RAVE_PREP[d.event_type] && d.source_id) {
+      const f = festivals.find(x => String(x.id) === String(d.source_id));
+      if (f && f.name) return { key: `pts|rave|${new Date(n.timestamp).toDateString()}|${f.id}`, kind: 'rave', fest: f };
+    }
+    return null;
+  }
+
+  function notifPointsGroupRow(e) {
+    const ds = e.items.map(i => i.n.data);
+    const total = ds.reduce((s, d) => s + (Number(d.amount) || 0), 0);
+    const tracks = [...new Set(ds.map(d => d.track))];
+    const label = tracks.length === 1 ? `${PLUR_TRACK_META[tracks[0]].name} points` : 'PLUR points';
+    const emoji = tracks.length === 1 ? PLUR_TRACK_META[tracks[0]].emoji : '✨';
+    const you = squad.find(r => r.isYou);
+    const links = you ? [{ t: label, k: 'plur', id: you.id }] : [];
+    let text, detail;
+    if (e.pointsGroup.kind === 'drop') {
+      const days = new Set(e.items.map(i => i.n.data.meta?.date || new Date(i.n.timestamp).toDateString())).size;
+      const wk = notifWeekStart(e.n.timestamp);
+      const when = wk.getTime() === notifWeekStart(Date.now()).getTime() ? 'this week'
+        : `the week of ${wk.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`;
+      text = `+${total} ${label} from the Daily Drop`;
+      detail = `Played ${days} day${days === 1 ? '' : 's'} ${when}`;
+    } else {
+      const f = e.pointsGroup.fest;
+      const prep = ds.every(d => NOTIF_POINTS_RAVE_PREP[d.event_type] === 'at') ? 'at' : 'for';
+      text = `+${total} ${label} ${prep} ${f.name}`;
+      links.push({ t: f.name, k: 'rave', id: f.id });
+      detail = [...new Set(ds.map(d => NOTIF_POINTS_WHY[d.event_type]).filter(Boolean))].join(' · ');
+    }
+    return { emoji, text, links, detail };
+  }
+
   function buildNotifEntries(list) {
     const entries = [];
     const byKey = {};
     list.forEach(n => {
       const { emoji, text } = splitNotifEmoji(n.message);
       const pinned = notifNeedsYou(n);
-      const c = pinned ? null : notifCollapseKey(n, text);
+      const pg = pinned ? null : notifPointsGroupKey(n);
+      if (pg && byKey[pg.key]) { byKey[pg.key].items.push({ n, name: null }); return; }
+      const c = pinned || pg ? null : notifCollapseKey(n, text);
       if (c && byKey[c.key]) { byKey[c.key].items.push({ n, name: c.name }); return; }
-      const e = { n, emoji, text, cat: notifCategory(n), pinned, collapse: c, items: [{ n, name: c ? c.name : null }] };
-      if (c) byKey[c.key] = e;
+      const e = { n, emoji, text, cat: notifCategory(n), pinned, collapse: c || pg, pointsGroup: pg, items: [{ n, name: c ? c.name : null }] };
+      if (c || pg) byKey[(c || pg).key] = e;
       entries.push(e);
     });
     return entries;
@@ -46651,7 +46699,19 @@
     const ids = e.items.map(i => String(i.n.id));
     const unread = e.items.some(i => !i.n.read);
     let messageHtml, linked, moreHtml = '', subHtml = '';
-    if (grouped) {
+    if (grouped && e.pointsGroup) {
+      const g = notifPointsGroupRow(e);
+      e = { ...e, emoji: g.emoji };
+      ({ html: messageHtml, linked } = linkifyNotifMessage(g.text, g.links));
+      const open = _notifExpanded.has(e.collapse.key);
+      moreHtml = `<div class="notif-more">${g.detail ? `${escHtml(g.detail)} · ` : ''}<button type="button" class="notif-more-btn" data-key="${escHtml(e.collapse.key)}" aria-expanded="${open}" onclick="toggleNotifGroup(event, this.dataset.key)">${open ? 'Hide' : 'Show all'}</button></div>`;
+      if (open) {
+        subHtml = e.items.map(i => {
+          const parts = splitNotifEmoji(i.n.message);
+          return notifRowHTML({ n: i.n, emoji: parts.emoji, text: parts.text, cat: e.cat, pinned: false, collapse: null, items: [{ n: i.n }] }, true);
+        }).join('');
+      }
+    } else if (grouped) {
       const names = [...new Set(e.items.map(i => i.name))];
       const others = names.length - 1;
       const who = `<b>${escHtml(names[0])}</b>${others ? ` and ${others} other${others > 1 ? 's' : ''}` : ''}`;
