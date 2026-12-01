@@ -11786,7 +11786,7 @@
 
   // App version shown in Settings — bump on every meaningful change and
   // keep in sync with the "version" field in package.json.
-  const APP_VERSION = '2.64.0';
+  const APP_VERSION = '2.64.1';
 
   // ===== SUPABASE INIT =====
   const SUPA_URL  = 'https://tvpgopciioqbqmjjjigh.supabase.co';
@@ -35946,11 +35946,12 @@
     showToast(startMode === 'secret'
       ? `🤫 ${name} is live in Secret. Only you can see it`
       : `🟢 ${name} is live and Recruiting. Share the invite link from the roster`);
-    // No inline crew link here: newCrew.id is still a temp_ id until dbSaveCrew
-    // resolves below, and openDetail() already lands the leader on this crew.
-    addNotification(startMode === 'secret'
+    // Written once dbSaveCrew resolves (below), so the crew link carries the
+    // real id instead of the temp_ one; unlinked if there's no save to wait on.
+    const sparkedMsg = startMode === 'secret'
       ? `🔥 You sparked a new crew — ${name} is live in Secret mode. Time to build your lineup before the drop!`
-      : `🔥 You sparked a new crew — ${name} is open and Recruiting. Time to rally the fam!`);
+      : `🔥 You sparked a new crew — ${name} is open and Recruiting. Time to rally the fam!`;
+    if (!currentUser) addNotification(sparkedMsg);
 
     // Always open the crew detail so the leader can immediately add members
     _openDetailAfterCreate = false;
@@ -35960,6 +35961,7 @@
     if (currentUser) {
       const tempId = newCrew.id;
       dbSaveCrew({ name, color, gradient, status: startMode, description, totemIcon }, null).then(dbId => {
+        addNotification(sparkedMsg, dbId ? [nlCrew({ id: dbId, name })] : undefined);
         if (dbId) {
           newCrew.id = dbId;
           logAnalyticsEvent('crew_created', { crew_id: dbId, start_mode: startMode });
@@ -46332,6 +46334,19 @@
       const you = squad.find(r => r.isYou);
       if (you) return [{ t: `${PLUR_TRACK_META[d.track].name} points`, k: 'plur', id: you.id }];
       return [];
+    }
+    // Older client-written rows with no data.links, resolved by text: the
+    // welcome links to your own profile, a "sparked a new crew" row to that
+    // crew when exactly one of yours still has the name.
+    const msg = n.message || '';
+    if (msg.includes('Profile locked in')) {
+      const you = squad.find(r => r.isYou);
+      return you ? [{ t: 'Profile locked in', k: 'raver', id: you.id }] : [];
+    }
+    const sparked = /sparked a new crew — (.+?) is (?:live|open)/.exec(msg);
+    if (sparked) {
+      const hits = crews.filter(c => c.name === sparked[1] && !String(c.id).startsWith('temp_'));
+      return hits.length === 1 ? [{ t: hits[0].name, k: 'crew', id: hits[0].id }] : [];
     }
     if ((n.type === 'crew_add' || n.type === 'crew_remove' || n.type === 'crew_leave_request') && d.crew_id && d.crew_name) {
       const out = [];

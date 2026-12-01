@@ -2,6 +2,8 @@ const { test, expect } = require('@playwright/test');
 const { bootAuthedApp } = require('./helpers');
 
 /** Drop a raw notification row into the feed and render it. */
+const PROFILE_MSG = "✨ Profile locked in. You're on the grid: scan QR codes, join crews, and let the fam find you in the wild.";
+
 async function seedNotif(page, notif) {
   await page.evaluate(n => {
     _notifications.unshift({ id: 'n-test', timestamp: Date.now(), read: false, ...n });
@@ -283,5 +285,31 @@ test.describe('new-rave radar alerts', () => {
     await bootAuthedApp(page);
     await seed(page, ['A', 'B', 'C', 'D'].map((n, i) => radar(i, 'x' + i, 'Rave ' + n, '2099-01-0' + (i + 1))));
     await expect(page.locator('#notif-list .notif-text').first()).toHaveText('4 new raves on the radar: Rave A, Rave B and 2 more');
+  });
+});
+
+test.describe('older unlinked rows link by text', () => {
+  test('the welcome links to your own profile', async ({ page }) => {
+    await bootAuthedApp(page);
+    await seedNotif(page, { message: PROFILE_MSG, data: null });
+    const link = page.locator('#notif-list .notif-link');
+    await expect(link).toHaveText('Profile locked in');
+    await expect(link).toHaveAttribute('data-nl-kind', 'raver');
+    await expect(link).toHaveAttribute('data-nl-id', 'r-you');
+  });
+
+  test('a sparked-crew row links to that crew by name', async ({ page }) => {
+    await bootAuthedApp(page);
+    await seedNotif(page, { message: '🔥 You sparked a new crew — Bass Syndicate is open and Recruiting. Time to rally the fam!', data: null });
+    const link = page.locator('#notif-list .notif-link');
+    await expect(link).toHaveText('Bass Syndicate');
+    await expect(link).toHaveAttribute('data-nl-kind', 'crew');
+    await expect(link).toHaveAttribute('data-nl-id', 'c1');
+  });
+
+  test('a sparked-crew row for a crew that is gone stays static', async ({ page }) => {
+    await bootAuthedApp(page);
+    await seedNotif(page, { message: '🔥 You sparked a new crew — Ghost Crew is open and Recruiting. Time to rally the fam!', data: null });
+    await expect(page.locator('#notif-list .notif-link')).toHaveCount(0);
   });
 });
