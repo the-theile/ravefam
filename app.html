@@ -11786,7 +11786,7 @@
 
   // App version shown in Settings — bump on every meaningful change and
   // keep in sync with the "version" field in package.json.
-  const APP_VERSION = '2.63.0';
+  const APP_VERSION = '2.64.0';
 
   // ===== SUPABASE INIT =====
   const SUPA_URL  = 'https://tvpgopciioqbqmjjjigh.supabase.co';
@@ -39486,9 +39486,10 @@
       ? `🗓️ ${d.name} logged! The rave has been added to the archives. Track who was there.`
       : `🗓️ ${d.name} is on the radar! The rave is in the calendar. Now get the crew onboard.`, links);
     if (pickedCrews.length && currentUser) {
+      const when = notifPrettyDate(d.date);
       const crewMsg = isPast
-        ? `🗓️ ${d.name} on ${d.date} has been added to the archives. Check it out in the Raves tab. Was the crew there?`
-        : `🗓️ A new rave just dropped on the radar: ${d.name} on ${d.date}. Check it out in the Raves tab. Is the crew going?`;
+        ? `🗓️ ${d.name} on ${when} has been added to the archives. Check it out in the Raves tab. Was the crew there?`
+        : `🗓️ A new rave just dropped on the radar: ${d.name} on ${when}. Check it out in the Raves tab. Is the crew going?`;
       const data = nlData(links);
       const sent = new Set();
       pickedCrews.forEach(c => crewSquad(c).forEach(p => {
@@ -39497,7 +39498,7 @@
           dbAddNotification(p.claimedBy, c.id, crewMsg, null, data);
         }
       }));
-      addNotification(crewMsg, links);
+      // No self-copy: the adder already got the "is on the radar!" row above.
     }
     if (currentUser) {
       crews.filter(c => c.isLead).forEach(c => logAnalyticsEvent('first_event_added', { crew_id: c.id, festival_id: festId }));
@@ -46577,7 +46578,20 @@
 
   function splitNotifEmoji(message) {
     const m = NOTIF_LEAD_EMOJI.exec(message || '');
-    return m ? { emoji: m[1], text: message.slice(m[0].length) } : { emoji: null, text: message || '' };
+    const out = m ? { emoji: m[1], text: message.slice(m[0].length) } : { emoji: null, text: message || '' };
+    out.text = notifPrettyDates(out.text);
+    return out;
+  }
+
+  // "2027-02-06" → "Feb 6, 2027". Older rows stored raw ISO dates in the
+  // message text, so this runs at render time; new rows are written pretty.
+  function notifPrettyDate(iso) {
+    const d = festDate({ date: iso });
+    if (!d || isNaN(d)) return iso;
+    return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+  }
+  function notifPrettyDates(text) {
+    return String(text || '').replace(/\b(\d{4}-\d{2}-\d{2})\b/g, (_, iso) => notifPrettyDate(iso));
   }
 
   // The crewmate who triggered it, when they're someone in your squad.
@@ -46630,14 +46644,24 @@
     return { key: `${new Date(n.timestamp).toDateString()}|${n.type || ''}|${tpl}`, tpl, name };
   }
 
-  // Points fold too: everything one rave earned you that day becomes one row
-  // ("+35 PLUR points at Tapesgiving"), and Daily Drop points one row per week.
+  // Some rows fold by topic rather than by sender: everything one rave earned
+  // you that day ("+35 PLUR points at Tapesgiving"), Daily Drop points per
+  // week, and crewmates' new-rave alerts per week ("3 new raves on the radar").
   function notifWeekStart(ts) {
     const d = new Date(ts); d.setHours(0, 0, 0, 0);
     d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); // Monday
     return d;
   }
-  function notifPointsGroupKey(n) {
+  function notifWeekLabel(ts) {
+    const wk = notifWeekStart(ts);
+    return wk.getTime() === notifWeekStart(Date.now()).getTime() ? 'this week'
+      : `the week of ${wk.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`;
+  }
+  function notifFoldKey(n) {
+    if ((n.message || '').includes('just dropped on the radar')) {
+      const l = (n.data?.links || []).find(x => x && x.k === 'rave' && x.t && x.id);
+      return l ? { key: `radar|${notifWeekStart(n.timestamp).toDateString()}`, kind: 'radar' } : null;
+    }
     const d = n.type === 'points_earned' && n.data;
     if (!d || !d.event_type || !PLUR_TRACK_META[d.track]) return null;
     if (d.event_type.startsWith('daily_drop_')) {
@@ -46650,7 +46674,22 @@
     return null;
   }
 
-  function notifPointsGroupRow(e) {
+  function notifFoldRow(e) {
+    if (e.fold.kind === 'radar') {
+      const raves = [];
+      e.items.forEach(i => {
+        const l = (i.n.data?.links || []).find(x => x && x.k === 'rave' && x.t && x.id);
+        if (l && !raves.some(r => String(r.id) === String(l.id))) raves.push(l);
+      });
+      const nm = raves.map(r => r.t);
+      const list = nm.length === 1 ? nm[0]
+        : nm.length === 2 ? `${nm[0]} and ${nm[1]}`
+        : nm.length === 3 ? `${nm[0]}, ${nm[1]} and ${nm[2]}`
+        : `${nm[0]}, ${nm[1]} and ${nm.length - 2} more`;
+      const text = nm.length === 1 ? `A new rave just dropped on the radar: ${list}`
+        : `${nm.length} new raves on the radar: ${list}`;
+      return { emoji: '🗓️', text, links: raves.slice(0, nm.length > 3 ? 2 : 3), detail: `Added by your crew ${notifWeekLabel(e.n.timestamp)}. Is the crew going?` };
+    }
     const ds = e.items.map(i => i.n.data);
     const total = ds.reduce((s, d) => s + (Number(d.amount) || 0), 0);
     const tracks = [...new Set(ds.map(d => d.track))];
@@ -46659,15 +46698,12 @@
     const you = squad.find(r => r.isYou);
     const links = you ? [{ t: label, k: 'plur', id: you.id }] : [];
     let text, detail;
-    if (e.pointsGroup.kind === 'drop') {
+    if (e.fold.kind === 'drop') {
       const days = new Set(e.items.map(i => i.n.data.meta?.date || new Date(i.n.timestamp).toDateString())).size;
-      const wk = notifWeekStart(e.n.timestamp);
-      const when = wk.getTime() === notifWeekStart(Date.now()).getTime() ? 'this week'
-        : `the week of ${wk.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`;
       text = `+${total} ${label} from the Daily Drop`;
-      detail = `Played ${days} day${days === 1 ? '' : 's'} ${when}`;
+      detail = `Played ${days} day${days === 1 ? '' : 's'} ${notifWeekLabel(e.n.timestamp)}`;
     } else {
-      const f = e.pointsGroup.fest;
+      const f = e.fold.fest;
       const prep = ds.every(d => NOTIF_POINTS_RAVE_PREP[d.event_type] === 'at') ? 'at' : 'for';
       text = `+${total} ${label} ${prep} ${f.name}`;
       links.push({ t: f.name, k: 'rave', id: f.id });
@@ -46682,12 +46718,12 @@
     list.forEach(n => {
       const { emoji, text } = splitNotifEmoji(n.message);
       const pinned = notifNeedsYou(n);
-      const pg = pinned ? null : notifPointsGroupKey(n);
-      if (pg && byKey[pg.key]) { byKey[pg.key].items.push({ n, name: null }); return; }
-      const c = pinned || pg ? null : notifCollapseKey(n, text);
+      const fk = pinned ? null : notifFoldKey(n);
+      if (fk && byKey[fk.key]) { byKey[fk.key].items.push({ n, name: null }); return; }
+      const c = pinned || fk ? null : notifCollapseKey(n, text);
       if (c && byKey[c.key]) { byKey[c.key].items.push({ n, name: c.name }); return; }
-      const e = { n, emoji, text, cat: notifCategory(n), pinned, collapse: c || pg, pointsGroup: pg, items: [{ n, name: c ? c.name : null }] };
-      if (c || pg) byKey[(c || pg).key] = e;
+      const e = { n, emoji, text, cat: notifCategory(n), pinned, collapse: c || fk, fold: fk, items: [{ n, name: c ? c.name : null }] };
+      if (c || fk) byKey[(c || fk).key] = e;
       entries.push(e);
     });
     return entries;
@@ -46699,8 +46735,8 @@
     const ids = e.items.map(i => String(i.n.id));
     const unread = e.items.some(i => !i.n.read);
     let messageHtml, linked, moreHtml = '', subHtml = '';
-    if (grouped && e.pointsGroup) {
-      const g = notifPointsGroupRow(e);
+    if (grouped && e.fold) {
+      const g = notifFoldRow(e);
       e = { ...e, emoji: g.emoji };
       ({ html: messageHtml, linked } = linkifyNotifMessage(g.text, g.links));
       const open = _notifExpanded.has(e.collapse.key);

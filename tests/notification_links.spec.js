@@ -248,3 +248,40 @@ test.describe('PLUR points grouping', () => {
     await expect(page.locator('#notif-list .notif-more-btn')).toHaveCount(0);
   });
 });
+
+test.describe('new-rave radar alerts', () => {
+  const radar = (i, id, name, date) => ({
+    id: 'nr-' + i, timestamp: Date.now() - i * 1000, read: false, type: null,
+    message: `🗓️ A new rave just dropped on the radar: ${name} on ${date}. Check it out in the Raves tab. Is the crew going?`,
+    data: { links: [{ t: name, k: 'rave', id }] },
+  });
+  async function seed(page, rows) {
+    await page.evaluate(rs => { _notifications.length = 0; rs.forEach(r => _notifications.push(r)); openNotifDrawer(); }, rows);
+  }
+
+  test('a lone alert shows a readable date instead of ISO', async ({ page }) => {
+    await bootAuthedApp(page);
+    await seed(page, [radar(0, 'f1', 'Tomorrowland', '2099-07-18')]);
+    const text = page.locator('#notif-list .notif-text').first();
+    await expect(text).toContainText('Tomorrowland on Jul 18, 2099');
+    await expect(text).not.toContainText('2099-07-18');
+  });
+
+  test("a week's alerts fold into one row naming the raves", async ({ page }) => {
+    await bootAuthedApp(page);
+    await seed(page, [radar(0, 'f1', 'Tomorrowland', '2099-07-18'), radar(1, 'f2', 'Awakenings', '2099-10-12')]);
+    const rows = page.locator('#notif-list .notif-row:not(.notif-sub-row)');
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first().locator('.notif-text')).toHaveText('2 new raves on the radar: Tomorrowland and Awakenings');
+    await expect(rows.first().locator('.notif-text .notif-link')).toHaveCount(2);
+    await expect(rows.first().locator('.notif-more')).toContainText('this week. Is the crew going?');
+    await rows.first().locator('.notif-more-btn').click();
+    await expect(page.locator('#notif-list .notif-sub-row')).toHaveCount(2);
+  });
+
+  test('more than three raves name two and count the rest', async ({ page }) => {
+    await bootAuthedApp(page);
+    await seed(page, ['A', 'B', 'C', 'D'].map((n, i) => radar(i, 'x' + i, 'Rave ' + n, '2099-01-0' + (i + 1))));
+    await expect(page.locator('#notif-list .notif-text').first()).toHaveText('4 new raves on the radar: Rave A, Rave B and 2 more');
+  });
+});
