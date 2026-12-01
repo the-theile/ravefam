@@ -2,6 +2,8 @@ const { test, expect } = require('@playwright/test');
 const { bootAuthedApp } = require('./helpers');
 
 /** Drop a raw notification row into the feed and render it. */
+const PROFILE_MSG = "✨ Profile locked in. You're on the grid: scan QR codes, join crews, and let the fam find you in the wild.";
+
 async function seedNotif(page, notif) {
   await page.evaluate(n => {
     _notifications.unshift({ id: 'n-test', timestamp: Date.now(), read: false, ...n });
@@ -182,5 +184,132 @@ test.describe('PLUR points notification links', () => {
     await seedPoints(page, { track: 'chaos' });
     await expect(page.locator('#notif-list .notif-link')).toHaveCount(0);
     await expect(page.locator('#notif-list')).toContainText('+10 Peace points');
+  });
+  test('the reason names the rave and links to it', async ({ page }) => {
+    await bootAuthedApp(page);
+    await seedPoints(page, { track: 'love', event_type: 'festival_shared', source_id: 'f1' });
+    const more = page.locator('#notif-list .notif-more');
+    await expect(more).toHaveText('Raved together with a crewmate at Tomorrowland');
+    const link = more.locator('.notif-link');
+    await expect(link).toHaveAttribute('data-nl-kind', 'rave');
+    await expect(link).toHaveAttribute('data-nl-id', 'f1');
+  });
+
+  test('Daily Drop and metadata-driven reasons read specifically', async ({ page }) => {
+    await bootAuthedApp(page);
+    await seedPoints(page, { track: 'unity', event_type: 'daily_drop_played', meta: { date: '2026-11-28' } });
+    await expect(page.locator('#notif-list .notif-more')).toHaveText('Played the Daily Drop');
+    await page.evaluate(() => { _notifications.length = 0; });
+    await seedPoints(page, { event_type: 'rave_milestone', meta: { raves: 5 } });
+    await expect(page.locator('#notif-list .notif-more')).toHaveText('Hit 5 raves');
+  });
+});
+
+test.describe('PLUR points grouping', () => {
+  /** Seed several points rows at once and render them. */
+  async function seedMany(page, rows) {
+    await page.evaluate(rs => {
+      _notifications.length = 0;
+      rs.forEach((r, i) => _notifications.push({
+        id: 'np-' + i, timestamp: Date.now() - i * 1000, read: false, type: 'points_earned', ...r,
+      }));
+      openNotifDrawer();
+    }, rows);
+  }
+
+  test('points from one rave fold into a single row with the total', async ({ page }) => {
+    await bootAuthedApp(page);
+    await seedMany(page, [
+      { message: '💗 +20 Love points', data: { track: 'love', amount: 20, event_type: 'festival_shared', source_id: 'f1' } },
+      { message: '✊ +15 Unity points', data: { track: 'unity', amount: 15, event_type: 'crew_bridge_rave', source_id: 'f1' } },
+    ]);
+    const rows = page.locator('#notif-list .notif-row:not(.notif-sub-row)');
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first().locator('.notif-text')).toHaveText('+35 PLUR points at Tomorrowland');
+    await expect(rows.first().locator('.notif-more')).toContainText('Raved together with a crewmate · Raved with more than one of your crews');
+    await rows.first().locator('.notif-more-btn').click();
+    await expect(page.locator('#notif-list .notif-sub-row')).toHaveCount(2);
+  });
+
+  test('Daily Drop points fold into one row per week', async ({ page }) => {
+    await bootAuthedApp(page);
+    const mk = date => ({ message: '✊ +5 Unity points', data: { track: 'unity', amount: 5, event_type: 'daily_drop_played', meta: { date } } });
+    await seedMany(page, [mk('a'), mk('b'), mk('c')]);
+    const rows = page.locator('#notif-list .notif-row:not(.notif-sub-row)');
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first().locator('.notif-text')).toHaveText('+15 Unity points from the Daily Drop');
+    await expect(rows.first().locator('.notif-more')).toContainText('Played 3 days this week');
+  });
+
+  test('a lone points row still renders on its own', async ({ page }) => {
+    await bootAuthedApp(page);
+    await seedMany(page, [
+      { message: '💗 +20 Love points', data: { track: 'love', amount: 20, event_type: 'festival_shared', source_id: 'f1' } },
+    ]);
+    await expect(page.locator('#notif-list .notif-text').first()).toHaveText('+20 Love points');
+    await expect(page.locator('#notif-list .notif-more-btn')).toHaveCount(0);
+  });
+});
+
+test.describe('new-rave radar alerts', () => {
+  const radar = (i, id, name, date) => ({
+    id: 'nr-' + i, timestamp: Date.now() - i * 1000, read: false, type: null,
+    message: `🗓️ A new rave just dropped on the radar: ${name} on ${date}. Check it out in the Raves tab. Is the crew going?`,
+    data: { links: [{ t: name, k: 'rave', id }] },
+  });
+  async function seed(page, rows) {
+    await page.evaluate(rs => { _notifications.length = 0; rs.forEach(r => _notifications.push(r)); openNotifDrawer(); }, rows);
+  }
+
+  test('a lone alert shows a readable date instead of ISO', async ({ page }) => {
+    await bootAuthedApp(page);
+    await seed(page, [radar(0, 'f1', 'Tomorrowland', '2099-07-18')]);
+    const text = page.locator('#notif-list .notif-text').first();
+    await expect(text).toContainText('Tomorrowland on Jul 18, 2099');
+    await expect(text).not.toContainText('2099-07-18');
+  });
+
+  test("a week's alerts fold into one row naming the raves", async ({ page }) => {
+    await bootAuthedApp(page);
+    await seed(page, [radar(0, 'f1', 'Tomorrowland', '2099-07-18'), radar(1, 'f2', 'Awakenings', '2099-10-12')]);
+    const rows = page.locator('#notif-list .notif-row:not(.notif-sub-row)');
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first().locator('.notif-text')).toHaveText('2 new raves on the radar: Tomorrowland and Awakenings');
+    await expect(rows.first().locator('.notif-text .notif-link')).toHaveCount(2);
+    await expect(rows.first().locator('.notif-more')).toContainText('this week. Is the crew going?');
+    await rows.first().locator('.notif-more-btn').click();
+    await expect(page.locator('#notif-list .notif-sub-row')).toHaveCount(2);
+  });
+
+  test('more than three raves name two and count the rest', async ({ page }) => {
+    await bootAuthedApp(page);
+    await seed(page, ['A', 'B', 'C', 'D'].map((n, i) => radar(i, 'x' + i, 'Rave ' + n, '2099-01-0' + (i + 1))));
+    await expect(page.locator('#notif-list .notif-text').first()).toHaveText('4 new raves on the radar: Rave A, Rave B and 2 more');
+  });
+});
+
+test.describe('older unlinked rows link by text', () => {
+  test('the welcome links to your own profile', async ({ page }) => {
+    await bootAuthedApp(page);
+    await seedNotif(page, { message: PROFILE_MSG, data: null });
+    const link = page.locator('#notif-list .notif-link');
+    await expect(link).toHaveText('Profile locked in');
+    await expect(link).toHaveAttribute('data-nl-kind', 'raver');
+    await expect(link).toHaveAttribute('data-nl-id', 'r-you');
+  });
+
+  test('a sparked-crew row links to that crew by name', async ({ page }) => {
+    await bootAuthedApp(page);
+    await seedNotif(page, { message: '🔥 You sparked a new crew — Bass Syndicate is open and Recruiting. Time to rally the fam!', data: null });
+    const link = page.locator('#notif-list .notif-link');
+    await expect(link).toHaveText('Bass Syndicate');
+    await expect(link).toHaveAttribute('data-nl-kind', 'crew');
+    await expect(link).toHaveAttribute('data-nl-id', 'c1');
+  });
+
+  test('a sparked-crew row for a crew that is gone stays static', async ({ page }) => {
+    await bootAuthedApp(page);
+    await seedNotif(page, { message: '🔥 You sparked a new crew — Ghost Crew is open and Recruiting. Time to rally the fam!', data: null });
+    await expect(page.locator('#notif-list .notif-link')).toHaveCount(0);
   });
 });

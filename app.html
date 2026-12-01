@@ -11786,7 +11786,7 @@
 
   // App version shown in Settings — bump on every meaningful change and
   // keep in sync with the "version" field in package.json.
-  const APP_VERSION = '2.61.0';
+  const APP_VERSION = '2.64.1';
 
   // ===== SUPABASE INIT =====
   const SUPA_URL  = 'https://tvpgopciioqbqmjjjigh.supabase.co';
@@ -35946,11 +35946,12 @@
     showToast(startMode === 'secret'
       ? `🤫 ${name} is live in Secret. Only you can see it`
       : `🟢 ${name} is live and Recruiting. Share the invite link from the roster`);
-    // No inline crew link here: newCrew.id is still a temp_ id until dbSaveCrew
-    // resolves below, and openDetail() already lands the leader on this crew.
-    addNotification(startMode === 'secret'
+    // Written once dbSaveCrew resolves (below), so the crew link carries the
+    // real id instead of the temp_ one; unlinked if there's no save to wait on.
+    const sparkedMsg = startMode === 'secret'
       ? `🔥 You sparked a new crew — ${name} is live in Secret mode. Time to build your lineup before the drop!`
-      : `🔥 You sparked a new crew — ${name} is open and Recruiting. Time to rally the fam!`);
+      : `🔥 You sparked a new crew — ${name} is open and Recruiting. Time to rally the fam!`;
+    if (!currentUser) addNotification(sparkedMsg);
 
     // Always open the crew detail so the leader can immediately add members
     _openDetailAfterCreate = false;
@@ -35960,6 +35961,7 @@
     if (currentUser) {
       const tempId = newCrew.id;
       dbSaveCrew({ name, color, gradient, status: startMode, description, totemIcon }, null).then(dbId => {
+        addNotification(sparkedMsg, dbId ? [nlCrew({ id: dbId, name })] : undefined);
         if (dbId) {
           newCrew.id = dbId;
           logAnalyticsEvent('crew_created', { crew_id: dbId, start_mode: startMode });
@@ -39486,9 +39488,10 @@
       ? `🗓️ ${d.name} logged! The rave has been added to the archives. Track who was there.`
       : `🗓️ ${d.name} is on the radar! The rave is in the calendar. Now get the crew onboard.`, links);
     if (pickedCrews.length && currentUser) {
+      const when = notifPrettyDate(d.date);
       const crewMsg = isPast
-        ? `🗓️ ${d.name} on ${d.date} has been added to the archives. Check it out in the Raves tab. Was the crew there?`
-        : `🗓️ A new rave just dropped on the radar: ${d.name} on ${d.date}. Check it out in the Raves tab. Is the crew going?`;
+        ? `🗓️ ${d.name} on ${when} has been added to the archives. Check it out in the Raves tab. Was the crew there?`
+        : `🗓️ A new rave just dropped on the radar: ${d.name} on ${when}. Check it out in the Raves tab. Is the crew going?`;
       const data = nlData(links);
       const sent = new Set();
       pickedCrews.forEach(c => crewSquad(c).forEach(p => {
@@ -39497,7 +39500,7 @@
           dbAddNotification(p.claimedBy, c.id, crewMsg, null, data);
         }
       }));
-      addNotification(crewMsg, links);
+      // No self-copy: the adder already got the "is on the radar!" row above.
     }
     if (currentUser) {
       crews.filter(c => c.isLead).forEach(c => logAnalyticsEvent('first_event_added', { crew_id: c.id, festival_id: festId }));
@@ -46332,6 +46335,19 @@
       if (you) return [{ t: `${PLUR_TRACK_META[d.track].name} points`, k: 'plur', id: you.id }];
       return [];
     }
+    // Older client-written rows with no data.links, resolved by text: the
+    // welcome links to your own profile, a "sparked a new crew" row to that
+    // crew when exactly one of yours still has the name.
+    const msg = n.message || '';
+    if (msg.includes('Profile locked in')) {
+      const you = squad.find(r => r.isYou);
+      return you ? [{ t: 'Profile locked in', k: 'raver', id: you.id }] : [];
+    }
+    const sparked = /sparked a new crew — (.+?) is (?:live|open)/.exec(msg);
+    if (sparked) {
+      const hits = crews.filter(c => c.name === sparked[1] && !String(c.id).startsWith('temp_'));
+      return hits.length === 1 ? [{ t: hits[0].name, k: 'crew', id: hits[0].id }] : [];
+    }
     if ((n.type === 'crew_add' || n.type === 'crew_remove' || n.type === 'crew_leave_request') && d.crew_id && d.crew_name) {
       const out = [];
       if (d.raver_id && d.raver_name) out.push({ t: d.raver_name, k: 'raver', id: d.raver_id });
@@ -46375,14 +46391,42 @@
     vendor_spot_posted: 'Posted a vendor spot',
     game_plan_safety_role: 'Took a safety role in a Game Plan',
     account_tenure_bonus: 'Loyalty bonus for sticking around',
-    fam_pin_individual_bonus: 'Earned an individual FAM Pin'
+    fam_pin_individual_bonus: 'Earned an individual FAM Pin',
+    daily_drop_played: 'Played the Daily Drop',
+    daily_drop_correct: 'Nailed the Daily Drop, no hint',
+    daily_drop_correct_hint: 'Got the Daily Drop with a hint',
+    mission_ready: 'Your whole crew locked in on a Mission Briefing'
   };
+  // Rows written since 2.62.0's migration (and backfilled older ones) carry the
+  // point event's source_id + metadata, so the reason can name the rave or crew
+  // and link to it. The word before the name reads naturally per type.
+  const NOTIF_POINTS_RAVE_PREP = {
+    festival_solo: 'at', festival_shared: 'at', crew_bridge_rave: 'at', beacon_checkin: 'at',
+    festival_early_rsvp: 'for', sets_synced: 'for'
+  };
+  const NOTIF_POINTS_CREW_TYPES = ['crew_created', 'crew_joined', 'crew_full_roster', 'crew_milestone_festivals'];
+  const NOTIF_POINTS_REALMS = { crews: 'Crews', raves: 'Raves', stats: 'Stats', ravers: 'Ravers', village: 'Vendor Village' };
   function notifPointsWhy(n) {
     const t = n.type === 'points_earned' && n.data && n.data.event_type;
-    if (!t) return '';
-    if (NOTIF_POINTS_WHY[t]) return NOTIF_POINTS_WHY[t];
-    const row = (_plurEventTypesCache || []).find(e => e.event_type === t);
-    return row ? row.description : '';
+    if (!t) return { text: '', link: null };
+    const d = n.data, meta = d.meta || {}, src = d.source_id ? String(d.source_id) : '';
+    let text = NOTIF_POINTS_WHY[t] || ((_plurEventTypesCache || []).find(e => e.event_type === t) || {}).description || '';
+    let link = null;
+    if (t === 'rave_milestone' && meta.raves) text = `Hit ${meta.raves} rave${meta.raves === 1 ? '' : 's'}`;
+    if (t === 'realm_discovered' && NOTIF_POINTS_REALMS[meta.realm]) text = `Discovered ${NOTIF_POINTS_REALMS[meta.realm]}`;
+    if (NOTIF_POINTS_RAVE_PREP[t] && src) {
+      const f = festivals.find(x => String(x.id) === src);
+      if (f && f.name) { text += ` ${NOTIF_POINTS_RAVE_PREP[t]} ${f.name}`; link = { t: f.name, k: 'rave', id: f.id }; }
+    } else if (NOTIF_POINTS_CREW_TYPES.includes(t) && src) {
+      const c = getCrew(src);
+      if (c && c.name) {
+        text = t === 'crew_milestone_festivals' && meta.raves_together
+          ? `${c.name} hit ${meta.raves_together} raves together`
+          : `${text}: ${c.name}`;
+        link = { t: c.name, k: 'crew', id: c.id };
+      }
+    }
+    return { text, link };
   }
 
   function notifLinkHTML(l, innerHtml) {
@@ -46549,7 +46593,20 @@
 
   function splitNotifEmoji(message) {
     const m = NOTIF_LEAD_EMOJI.exec(message || '');
-    return m ? { emoji: m[1], text: message.slice(m[0].length) } : { emoji: null, text: message || '' };
+    const out = m ? { emoji: m[1], text: message.slice(m[0].length) } : { emoji: null, text: message || '' };
+    out.text = notifPrettyDates(out.text);
+    return out;
+  }
+
+  // "2027-02-06" → "Feb 6, 2027". Older rows stored raw ISO dates in the
+  // message text, so this runs at render time; new rows are written pretty.
+  function notifPrettyDate(iso) {
+    const d = festDate({ date: iso });
+    if (!d || isNaN(d)) return iso;
+    return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+  }
+  function notifPrettyDates(text) {
+    return String(text || '').replace(/\b(\d{4}-\d{2}-\d{2})\b/g, (_, iso) => notifPrettyDate(iso));
   }
 
   // The crewmate who triggered it, when they're someone in your squad.
@@ -46602,16 +46659,86 @@
     return { key: `${new Date(n.timestamp).toDateString()}|${n.type || ''}|${tpl}`, tpl, name };
   }
 
+  // Some rows fold by topic rather than by sender: everything one rave earned
+  // you that day ("+35 PLUR points at Tapesgiving"), Daily Drop points per
+  // week, and crewmates' new-rave alerts per week ("3 new raves on the radar").
+  function notifWeekStart(ts) {
+    const d = new Date(ts); d.setHours(0, 0, 0, 0);
+    d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); // Monday
+    return d;
+  }
+  function notifWeekLabel(ts) {
+    const wk = notifWeekStart(ts);
+    return wk.getTime() === notifWeekStart(Date.now()).getTime() ? 'this week'
+      : `the week of ${wk.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`;
+  }
+  function notifFoldKey(n) {
+    if ((n.message || '').includes('just dropped on the radar')) {
+      const l = (n.data?.links || []).find(x => x && x.k === 'rave' && x.t && x.id);
+      return l ? { key: `radar|${notifWeekStart(n.timestamp).toDateString()}`, kind: 'radar' } : null;
+    }
+    const d = n.type === 'points_earned' && n.data;
+    if (!d || !d.event_type || !PLUR_TRACK_META[d.track]) return null;
+    if (d.event_type.startsWith('daily_drop_')) {
+      return { key: `pts|drop|${notifWeekStart(n.timestamp).toDateString()}`, kind: 'drop' };
+    }
+    if (NOTIF_POINTS_RAVE_PREP[d.event_type] && d.source_id) {
+      const f = festivals.find(x => String(x.id) === String(d.source_id));
+      if (f && f.name) return { key: `pts|rave|${new Date(n.timestamp).toDateString()}|${f.id}`, kind: 'rave', fest: f };
+    }
+    return null;
+  }
+
+  function notifFoldRow(e) {
+    if (e.fold.kind === 'radar') {
+      const raves = [];
+      e.items.forEach(i => {
+        const l = (i.n.data?.links || []).find(x => x && x.k === 'rave' && x.t && x.id);
+        if (l && !raves.some(r => String(r.id) === String(l.id))) raves.push(l);
+      });
+      const nm = raves.map(r => r.t);
+      const list = nm.length === 1 ? nm[0]
+        : nm.length === 2 ? `${nm[0]} and ${nm[1]}`
+        : nm.length === 3 ? `${nm[0]}, ${nm[1]} and ${nm[2]}`
+        : `${nm[0]}, ${nm[1]} and ${nm.length - 2} more`;
+      const text = nm.length === 1 ? `A new rave just dropped on the radar: ${list}`
+        : `${nm.length} new raves on the radar: ${list}`;
+      return { emoji: '🗓️', text, links: raves.slice(0, nm.length > 3 ? 2 : 3), detail: `Added by your crew ${notifWeekLabel(e.n.timestamp)}. Is the crew going?` };
+    }
+    const ds = e.items.map(i => i.n.data);
+    const total = ds.reduce((s, d) => s + (Number(d.amount) || 0), 0);
+    const tracks = [...new Set(ds.map(d => d.track))];
+    const label = tracks.length === 1 ? `${PLUR_TRACK_META[tracks[0]].name} points` : 'PLUR points';
+    const emoji = tracks.length === 1 ? PLUR_TRACK_META[tracks[0]].emoji : '✨';
+    const you = squad.find(r => r.isYou);
+    const links = you ? [{ t: label, k: 'plur', id: you.id }] : [];
+    let text, detail;
+    if (e.fold.kind === 'drop') {
+      const days = new Set(e.items.map(i => i.n.data.meta?.date || new Date(i.n.timestamp).toDateString())).size;
+      text = `+${total} ${label} from the Daily Drop`;
+      detail = `Played ${days} day${days === 1 ? '' : 's'} ${notifWeekLabel(e.n.timestamp)}`;
+    } else {
+      const f = e.fold.fest;
+      const prep = ds.every(d => NOTIF_POINTS_RAVE_PREP[d.event_type] === 'at') ? 'at' : 'for';
+      text = `+${total} ${label} ${prep} ${f.name}`;
+      links.push({ t: f.name, k: 'rave', id: f.id });
+      detail = [...new Set(ds.map(d => NOTIF_POINTS_WHY[d.event_type]).filter(Boolean))].join(' · ');
+    }
+    return { emoji, text, links, detail };
+  }
+
   function buildNotifEntries(list) {
     const entries = [];
     const byKey = {};
     list.forEach(n => {
       const { emoji, text } = splitNotifEmoji(n.message);
       const pinned = notifNeedsYou(n);
-      const c = pinned ? null : notifCollapseKey(n, text);
+      const fk = pinned ? null : notifFoldKey(n);
+      if (fk && byKey[fk.key]) { byKey[fk.key].items.push({ n, name: null }); return; }
+      const c = pinned || fk ? null : notifCollapseKey(n, text);
       if (c && byKey[c.key]) { byKey[c.key].items.push({ n, name: c.name }); return; }
-      const e = { n, emoji, text, cat: notifCategory(n), pinned, collapse: c, items: [{ n, name: c ? c.name : null }] };
-      if (c) byKey[c.key] = e;
+      const e = { n, emoji, text, cat: notifCategory(n), pinned, collapse: c || fk, fold: fk, items: [{ n, name: c ? c.name : null }] };
+      if (c || fk) byKey[(c || fk).key] = e;
       entries.push(e);
     });
     return entries;
@@ -46623,7 +46750,19 @@
     const ids = e.items.map(i => String(i.n.id));
     const unread = e.items.some(i => !i.n.read);
     let messageHtml, linked, moreHtml = '', subHtml = '';
-    if (grouped) {
+    if (grouped && e.fold) {
+      const g = notifFoldRow(e);
+      e = { ...e, emoji: g.emoji };
+      ({ html: messageHtml, linked } = linkifyNotifMessage(g.text, g.links));
+      const open = _notifExpanded.has(e.collapse.key);
+      moreHtml = `<div class="notif-more">${g.detail ? `${escHtml(g.detail)} · ` : ''}<button type="button" class="notif-more-btn" data-key="${escHtml(e.collapse.key)}" aria-expanded="${open}" onclick="toggleNotifGroup(event, this.dataset.key)">${open ? 'Hide' : 'Show all'}</button></div>`;
+      if (open) {
+        subHtml = e.items.map(i => {
+          const parts = splitNotifEmoji(i.n.message);
+          return notifRowHTML({ n: i.n, emoji: parts.emoji, text: parts.text, cat: e.cat, pinned: false, collapse: null, items: [{ n: i.n }] }, true);
+        }).join('');
+      }
+    } else if (grouped) {
       const names = [...new Set(e.items.map(i => i.name))];
       const others = names.length - 1;
       const who = `<b>${escHtml(names[0])}</b>${others ? ` and ${others} other${others > 1 ? 's' : ''}` : ''}`;
@@ -46640,7 +46779,7 @@
     } else {
       ({ html: messageHtml, linked } = linkifyNotifMessage(e.text, notifLinkTargets(n)));
       const why = notifPointsWhy(n);
-      if (why) moreHtml = `<div class="notif-more">${escHtml(why)}</div>`;
+      if (why.text) moreHtml = `<div class="notif-more">${linkifyNotifMessage(why.text, why.link ? [why.link] : []).html}</div>`;
     }
     const buttons = grouped ? [] : notifActionButtons(n);
     const actionsHtml = buttons.length
