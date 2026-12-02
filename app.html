@@ -172,12 +172,11 @@
 
   /* Layout */
   .app { position: relative; z-index: 1; display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; }
-  /* iOS WebKit lets a touch-pan scroll the page sideways past body's
-     overflow-x:hidden (it lands on the viewport, which iOS doesn't clip for
-     gestures). On the Raves tab something rendered from live data pokes past
-     the right edge and the whole page drifted left. clip (not hidden) cuts it
-     off without making .app a scroll container, so the sticky header and the
-     fixed bottom nav are unaffected. */
+  /* Safety net: iOS WebKit lets a touch-pan scroll the page sideways past
+     body's overflow-x:hidden, so anything poking past the right edge makes the
+     whole page drift left (the Raves sort <select> did — see .rave-sort-btn).
+     clip (not hidden) cuts it off without making .app a scroll container, so
+     the sticky header and the fixed bottom nav are unaffected. */
   .app { overflow-x: clip; }
 
   /* Header */
@@ -1669,8 +1668,11 @@
     font-size: 0.82rem; color: var(--muted); cursor: pointer;
   }
   .rave-sort-btn.active { background: rgba(var(--neon-pink-rgb),0.12); border-color: rgba(var(--neon-pink-rgb),0.45); color: var(--neon-pink); }
+  /* WebKit sizes an absolutely positioned <select> to its longest option and
+     ignores inset's right edge, so on iOS this invisible control ran ~190px
+     past the screen and let the whole Raves tab pan sideways. Pin the size. */
   .rave-sort-btn select {
-    position: absolute; inset: 0; opacity: 0; border: none; cursor: pointer;
+    position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; border: none; cursor: pointer;
     -webkit-appearance: none; appearance: none; font-size: 16px;
   }
 
@@ -11793,7 +11795,7 @@
 
   // App version shown in Settings — bump on every meaningful change and
   // keep in sync with the "version" field in package.json.
-  const APP_VERSION = '2.64.2';
+  const APP_VERSION = '2.64.3';
 
   // ===== SUPABASE INIT =====
   const SUPA_URL  = 'https://tvpgopciioqbqmjjjigh.supabase.co';
