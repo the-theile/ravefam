@@ -85,6 +85,8 @@ const GENRE_HINTS = [
   ['trap', /trap/], ['dnb', /dnb|drum|jungle/], ['house', /house|tech house|bass house|disco/],
   ['techno', /techno|industrial/], ['trance', /trance|psy/], ['hardstyle', /hard|bigroom|big room/],
   ['experimental', /experimental|wonky|glitch|halftime|midtempo/], ['bass', /bass/],
+  ['funk', /funk|soul/], ['jam', /jam|rock/], ['indie', /indie/], ['hiphop', /hip ?hop|rap\b/],
+  ['world', /latin|world|reggae/], ['pop', /pop/],
 ];
 function pickGenre(artistGenres, keys) {
   const gs = (artistGenres || []).map(g => String(g).toLowerCase());
@@ -241,7 +243,10 @@ const NEW_PAGE_GENRES = {
   dubstep: ['Dubstep', 'var(--dubstep)'], riddim: ['Riddim', 'var(--riddim)'], trap: ['Trap', 'var(--trap)'],
   melodic: ['Melodic', 'var(--melodic)'], dnb: ['Drum & Bass', 'var(--teal)'], house: ['House', 'var(--funk)'],
   techno: ['Techno', 'var(--pink)'], trance: ['Trance', 'var(--melodic)'], hardstyle: ['Hard / Big Room', 'var(--pink)'],
-  experimental: ['Experimental', 'var(--reggae)'], bass: ['Bass', 'var(--trap)'], other: ['Other', 'var(--muted)'],
+  experimental: ['Experimental', 'var(--reggae)'], bass: ['Bass', 'var(--trap)'],
+  jam: ['Jam / Rock', 'var(--reggae)'], funk: ['Funk / Soul', 'var(--funk)'], indie: ['Indie / Alt', 'var(--teal)'],
+  pop: ['Pop', 'var(--melodic)'], hiphop: ['Hip-Hop', 'var(--trap)'], world: ['Latin / Global', 'var(--riddim)'],
+  other: ['Other', 'var(--muted)'],
 };
 
 function lineupCards(fest) {
