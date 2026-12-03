@@ -484,6 +484,20 @@ test.describe('huddle chat · reacting and replying to activity', () => {
     await expect(page.locator('#huddle-screen')).toHaveClass(/open/);
   });
 
+  test('a slow lift after a long-press still does not follow the link', async ({ page }) => {
+    await openChat(page, seedWithKaiActivity());
+    await page.evaluate(() => huddleRowTouchStart(document.querySelector('.hd-sys-row[data-mid="sys-rsvp"]')));
+    await expect(page.locator('#huddle-bubble-menu-sys-rsvp')).toBeVisible();
+    await page.waitForTimeout(1500); // finger held well past when the menu opened
+    await page.locator('.hd-sys-row[data-mid="sys-rsvp"] .huddle-system-row').click();
+    await expect(page.locator('#huddle-screen')).toHaveClass(/open/);
+    // That one click is spent: a fresh tap on the line follows the link as usual.
+    await page.evaluate(() => huddleRowTouchStart(document.querySelector('.hd-sys-row[data-mid="sys-rsvp"]')));
+    await page.evaluate(() => huddleRowTouchEnd());
+    await page.locator('.hd-sys-row[data-mid="sys-rsvp"] .huddle-system-row').click();
+    await expect(page.locator('#huddle-screen')).toHaveCount(0);
+  });
+
   test('marking a rave Interested posts it to the crew', async ({ page }) => {
     const data = seedWithChat();
     data.festivals = data.festivals.concat([{ id: 'f9', name: 'Hulaween', date: '2099-10-30', location: 'Live Oak, FL', color: '#FFD93D', days: null, deleted_at: null }]);

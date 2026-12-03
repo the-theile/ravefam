@@ -1269,6 +1269,14 @@
   .rf-you { font-size: 0.74rem; font-weight: 500; color: var(--muted); }
   .rf-badge-muted { font-family: 'Outfit', sans-serif; font-weight: 700; font-size: 0.66rem; padding: 2px 8px; border-radius: 100px; white-space: nowrap;
     color: var(--muted); border: 1px dashed #3a3a4c; }
+  .rf-crew-row[hidden] { display: none; }
+  .rf-days-badge { color: var(--neon-cyan); border: 1px solid rgba(var(--neon-cyan-rgb),0.35); margin-right: 6px; }
+  .rf-day-filter { display: flex; gap: 6px; overflow-x: auto; margin: 0 0 8px; padding-bottom: 2px; scrollbar-width: none; }
+  .rf-day-filter::-webkit-scrollbar { display: none; }
+  .rf-day-chip { flex: 0 0 auto; font-family: 'Outfit', sans-serif; font-weight: 700; font-size: 0.76rem; padding: 6px 12px; border-radius: 100px; cursor: pointer;
+    color: var(--muted); background: rgba(var(--white-rgb),0.04); border: 1px solid rgba(var(--white-rgb),0.12); }
+  .rf-day-chip span { opacity: 0.7; margin-left: 2px; }
+  .rf-day-chip.active { color: var(--neon-cyan); border-color: rgba(var(--neon-cyan-rgb),0.55); background: rgba(var(--neon-cyan-rgb),0.1); }
   .rf-info-row { display: flex; gap: 12px; padding: 12px 0; }
   .rf-info-icon { width: 22px; display: flex; justify-content: center; padding-top: 2px; flex-shrink: 0; color: var(--muted); }
   .rf-info-label { font-family: 'Outfit', sans-serif; font-weight: 700; font-size: 0.66rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.1em; }
@@ -1439,6 +1447,12 @@
   .going-ticket-chip.purple { border-color: rgba(var(--neon-purple-rgb),0.35);  color: var(--neon-purple); }
   .going-ticket-chip.cyan   { border-color: rgba(var(--neon-cyan-rgb),0.35);  color: var(--neon-cyan); }
   .going-ticket-chip.picked { background: rgba(var(--white-rgb),0.1); box-shadow: 0 0 0 1.5px currentColor; }
+  /* Multi-day day picker — sits under the ticket chips */
+  .going-days-label { text-align: center; font-family: 'Outfit', sans-serif; font-weight: 700; font-size: 0.78rem; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); margin-top: -4px; }
+  .going-days-label span { color: var(--neon-cyan); text-transform: none; letter-spacing: 0; margin-left: 6px; }
+  .going-day-chips { margin: 8px 0 16px; }
+  .going-day-chip { color: rgba(var(--white-rgb),0.55); min-width: 56px; justify-content: center; }
+  .going-day-chip.picked { color: var(--neon-cyan); border-color: rgba(var(--neon-cyan-rgb),0.5); }
 
   /* Bottom action bar */
   .event-action-bar { display: flex; border-top: 1px solid rgba(var(--white-rgb),0.05); }
@@ -11795,7 +11809,7 @@
 
   // App version shown in Settings — bump on every meaningful change and
   // keep in sync with the "version" field in package.json.
-  const APP_VERSION = '2.64.3';
+  const APP_VERSION = '2.66.2';
 
   // ===== SUPABASE INIT =====
   const SUPA_URL  = 'https://tvpgopciioqbqmjjjigh.supabase.co';
@@ -16396,7 +16410,8 @@
           favArtistIds: r.fav_artist_ids || [],
           festIds: r.fest_ids || [],
           interestedFestIds: r.interested_fest_ids || [],
-          ticketTypes: r.fest_tickets || {},
+          ticketTypes: festTicketTypesFrom(r.fest_tickets),
+          attendDays: festAttendDaysFrom(r.fest_tickets),
           instagram: r.instagram || '',
           radiate: r.radiate || '',
           phone: r.phone || '',
@@ -16513,7 +16528,8 @@
             favArtistIds: r.fav_artist_ids || [],
             festIds: r.fest_ids || [],
             interestedFestIds: r.interested_fest_ids || [],
-            ticketTypes: r.fest_tickets || {},
+            ticketTypes: festTicketTypesFrom(r.fest_tickets),
+            attendDays: festAttendDaysFrom(r.fest_tickets),
             instagram: r.instagram || '',
             radiate: r.radiate || '',
             phone: r.phone || '',
@@ -17558,6 +17574,18 @@
       .update({ ticket_type: ticketType || null, ticket_type_other: ticketType === 'other' ? (ticketTypeOther || null) : null })
       .eq('raver_id', raverId).eq('festival_id', festId);
     if (error) { console.error('raver_festivals ticket_type update error', error); toastError('Could not save ticket type', error); }
+  }
+
+  // Sets/clears which days of a multi-day rave you're attending (null = all
+  // days). Queued behind the RSVP insert for the same raver + rave, so a days
+  // pick made in the same tap as "I'm going" lands after the row exists.
+  function dbSetRaverFestivalAttendDays(raverId, festId, days) {
+    return queueRsvpWrite(raverId, festId, async () => {
+      const { error } = await sb.from('raver_festivals')
+        .update({ attend_days: days && days.length ? days : null })
+        .eq('raver_id', raverId).eq('festival_id', festId);
+      if (error) { console.error('raver_festivals attend_days update error', error); toastError('Could not save your days', error); }
+    });
   }
 
   async function dbAddRaverFestivalInterest(raverId, festId) {
@@ -26335,7 +26363,9 @@
   // Huddle and lands on the rave, raver, Rave Plan or crew tile it's about.
   async function openHuddleActivityLink(el) {
     // Lifting the finger after a long-press fires a click — that opened the menu, not the link.
-    if (Date.now() - _huddleLongPressAt < 700) return;
+    // Swallow exactly that one click, however long the finger was held (a fixed
+    // time window let a slow lift — or a slow CI runner — follow the link).
+    if (_huddleLongPressPending) { _huddleLongPressPending = false; return; }
     let link;
     try { link = JSON.parse(el.dataset.link || ''); } catch (e) { return; }
     const crewId = _huddleActiveCrewId;
@@ -27630,10 +27660,11 @@
   // away — React, Reply, Mark unread… A scroll (touchmove) cancels it.
   function huddleRowTouchStart(row) {
     clearTimeout(_huddleRowPressTimer);
+    _huddleLongPressPending = false; // a fresh touch: any earlier long-press's click is long gone
     _huddleRowPressTimer = setTimeout(() => {
       document.querySelectorAll('.hd-row-open').forEach(r => { if (r !== row) r.classList.remove('hd-row-open'); });
       row.classList.add('hd-row-open');
-      _huddleLongPressAt = Date.now();
+      _huddleLongPressPending = true;
       hapticImpact('MEDIUM');
       const menuId = `huddle-bubble-menu-${row.dataset.mid}`;
       const menu = document.getElementById(menuId);
@@ -27641,7 +27672,7 @@
     }, 420);
   }
   function huddleRowTouchEnd() { clearTimeout(_huddleRowPressTimer); }
-  let _huddleLongPressAt = 0;
+  let _huddleLongPressPending = false;
 
   // ── Inline composer forms (meetup / beacon / link-share) — mutually exclusive ──
   function huddleHideAllInlineForms() {
@@ -40197,6 +40228,131 @@
       : preset;
   }
 
+  // ===== Multi-day attendance (raver_festivals.attend_days) =====
+  // fest_tickets from the raver RPCs carries {type, other, days} per rave.
+  // Split it on load: ticketTypes keeps only rows with a ticket type (its
+  // existing shape), attendDays maps festId → [1-based day numbers].
+  // Missing/empty days always means "all days" — pre-existing RSVPs included.
+  function festTicketTypesFrom(raw) {
+    const out = {};
+    Object.entries(raw || {}).forEach(([fid, v]) => { if (v && v.type) out[fid] = { type: v.type, other: v.other ?? null }; });
+    return out;
+  }
+  function festAttendDaysFrom(raw) {
+    const out = {};
+    Object.entries(raw || {}).forEach(([fid, v]) => { if (v && Array.isArray(v.days) && v.days.length) out[fid] = v.days.map(Number); });
+    return out;
+  }
+  function festDayCount(f) { return Math.max(1, Number(f && f.days) || 1); }
+  // Day numbers this raver is attending, clamped to the rave's current length
+  // (a fest shortened after you picked drops the out-of-range days; if none
+  // survive, fall back to all days).
+  function attendDaysFor(raver, f) {
+    const n = festDayCount(f);
+    const all = Array.from({ length: n }, (_, i) => i + 1);
+    const picked = ((raver && raver.attendDays) || {})[f.id];
+    if (!picked || !picked.length) return all;
+    const kept = [...new Set(picked.map(Number))].filter(d => d >= 1 && d <= n).sort((a, b) => a - b);
+    return kept.length ? kept : all;
+  }
+  function attendedDayCount(raver, f) { return attendDaysFor(raver, f).length; }
+  function attendsAllDays(raver, f) { return attendedDayCount(raver, f) === festDayCount(f); }
+  // Calendar date of festival day n (1-based). Days are festival *nights* —
+  // a set that runs past midnight still belongs to the day it started on.
+  function festDayDate(f, n) {
+    const d = festDate(f);
+    if (!d) return null;
+    d.setDate(d.getDate() + n - 1);
+    return d;
+  }
+  function festDayLabel(f, n) {
+    const d = festDayDate(f, n);
+    return d ? ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getDay()] : `Day ${n}`;
+  }
+  // Short tag for a partial attendee ("Sat only", "2 of 3 days"); '' when
+  // they're there for the whole thing or the rave is a single day.
+  function attendDaysTag(raver, f) {
+    const n = festDayCount(f);
+    if (n < 2) return '';
+    const days = attendDaysFor(raver, f);
+    if (days.length === n) return '';
+    return days.length === 1 ? `${festDayLabel(f, days[0])} only` : `${days.length} of ${n} days`;
+  }
+  // "Full Send" — how often you do every day of a multi-day rave. Tiers read
+  // like TICKET_PERSONALITY; the card only shows once you've hit a multi-day.
+  const FULL_SEND_TIERS = [
+    { min: 0.8, emoji: '🔥', label: 'Full Send',    sub: 'Gates open to last track, every single day' },
+    { min: 0.4, emoji: '🎢', label: 'Pick & Mix',   sub: 'You choose your days and make them count' },
+    { min: 0,   emoji: '🎯', label: 'Day Tripper',  sub: 'One perfect day beats three tired ones' }
+  ];
+  function fullSendStats(raver, fests) {
+    const multi = (fests || []).filter(f => festDayCount(f) > 1);
+    const full = multi.filter(f => attendsAllDays(raver, f)).length;
+    return { multi: multi.length, full, pct: multi.length ? full / multi.length : 0 };
+  }
+  function fullSendCardHTML(st) {
+    if (!st || !st.multi) return '';
+    const tier = FULL_SEND_TIERS.find(t => st.pct >= t.min);
+    const pct = Math.round(st.pct * 100);
+    return `
+      <div class="stats-section-card tappable" role="button" tabindex="0" aria-label="See and fix your multi-day raves" onclick="document.getElementById('days-multi-list')?.scrollIntoView({ behavior: 'smooth', block: 'start' })">
+        <div class="stats-section-title">💯 Full Send Rate<span class="rlog-item-chevron" style="margin-left:auto;">›</span></div>
+        <div class="stats-personality" style="background:linear-gradient(135deg, rgba(var(--neon-pink-rgb),0.14), rgba(var(--neon-pink-rgb),0.04));border-color:rgba(var(--neon-pink-rgb),0.3);">
+          <div class="stats-personality-emoji">${tier.emoji}</div>
+          <div>
+            <div class="stats-personality-label">${escHtml(tier.label)} · ${pct}%</div>
+            <div class="stats-personality-sub">Every day at ${st.full} of ${st.multi} multi-day rave${st.multi !== 1 ? 's' : ''}. ${escHtml(tier.sub)}</div>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  // "All 3 days" / "Fri + Sun" — the full read-out used on the Days Raved list.
+  function attendDaysSummary(raver, f) {
+    const n = festDayCount(f);
+    const days = attendDaysFor(raver, f);
+    return days.length === n ? `All ${n} days` : days.map(d => festDayLabel(f, d)).join(' + ');
+  }
+  // Days Raved page: every multi-day rave in range, newest first. Tapping one
+  // opens the Going Options sheet so past days can be fixed; closing the
+  // sheet re-renders this page so the totals follow.
+  function myMultiDayListHTML(raver, fests) {
+    const multi = (fests || []).filter(f => festDayCount(f) > 1).sort((a, b) => festDate(b) - festDate(a));
+    if (!multi.length) return '';
+    return `
+      <div class="stats-section-card" id="days-multi-list">
+        <div class="stats-section-title">🗓️ Your Multi-Day Raves</div>
+        <div class="text-hint" style="margin:-4px 0 10px;">Missed a day, or went for more? Tap a rave to fix your days.</div>
+        <div class="rlog-list">${multi.map(f => {
+          const d = festDate(f);
+          const dateLabel = d ? d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+          const full = attendsAllDays(raver, f);
+          return `<div class="rlog-item" data-fest-id="${escHtml(String(f.id))}" onclick="openGoingOptionsSheet(this.dataset.festId)" role="button" tabindex="0" aria-label="Fix your days at ${escHtml(f.name)}">
+            <span class="rlog-item-dot" style="background:${festColor(f)};"></span>
+            <div class="rlog-item-main">
+              <div class="rlog-item-name">${escHtml(f.name)}</div>
+              <div class="rlog-item-sub">${escHtml(dateLabel)} · <span style="color:${full ? 'var(--neon-green)' : 'var(--neon-cyan)'};">${escHtml(attendDaysSummary(raver, f))}</span></div>
+            </div>
+            <span class="rlog-item-chevron">›</span>
+          </div>`;
+        }).join('')}</div>
+      </div>`;
+  }
+
+  // Saves your own day picks for a rave you're Going to. Picking every day
+  // stores null, so "all days" stays the single canonical value.
+  function saveMyAttendDays(festId, days) {
+    const you = squad.find(r => r.isYou);
+    const f = getFestival(festId);
+    if (!you || !f) return;
+    const n = festDayCount(f);
+    const clean = [...new Set((days || []).map(Number))].filter(d => d >= 1 && d <= n).sort((a, b) => a - b);
+    const stored = clean.length && clean.length < n ? clean : null;
+    if (!you.attendDays) you.attendDays = {};
+    if (stored) you.attendDays[festId] = stored; else delete you.attendDays[festId];
+    if (currentUser) dbSetRaverFestivalAttendDays(you.id, festId, stored);
+  }
+
   // Who from the tribe references a given festival id (String-coerced for UUID safety)
   function festivalGoers(festId) {
     return squad.filter(p => (p.festIds || []).some(fid => String(fid) === String(festId)));
@@ -42577,6 +42733,31 @@
   // a different rave is opened.
   let _raveFocusTab = 'plan';
   let _raveFocusTabFestId = null;
+  // Crew tab day filter for multi-day raves (0 = all days). Resets per rave,
+  // defaulting to today's day while the rave is live.
+  let _raveFocusDayFilter = 0;
+  let _raveFocusDayFilterFestId = null;
+
+  // Shows only the goers attending day `n` (0 = everyone). Rows carry their
+  // days in data-days, so this just toggles visibility — no full re-render.
+  function raveFocusFilterDay(n) {
+    _raveFocusDayFilter = n;
+    const list = document.getElementById('rf-goer-list');
+    if (!list) return;
+    let shown = 0;
+    list.querySelectorAll('.rf-crew-row').forEach(row => {
+      const on = !n || (row.dataset.days || '').split(',').includes(String(n));
+      row.hidden = !on;
+      if (on) shown++;
+    });
+    document.querySelectorAll('#rf-day-filter .rf-day-chip').forEach(c => {
+      const active = Number(c.dataset.day) === n;
+      c.classList.toggle('active', active);
+      c.setAttribute('aria-pressed', active);
+    });
+    const count = document.getElementById('rf-goer-count');
+    if (count) count.textContent = shown;
+  }
 
   function openRaveFocus(festId) {
     const f = getFestival(festId);
@@ -42784,7 +42965,8 @@
     const yourTicket = youGoing ? ticketOf(you) : null;
     const seenCount = youGoing ? myLineupSightingIds(f.id).size : 0;
     const recapRows = [];
-    if (youGoing) recapRows.push(`<div class="rf-recap-row"><span>🎟️ You sent it</span>${yourTicket ? `<span class="ticket-type-list-badge ${yourTicket.color}">${escHtml(yourTicket.label)}</span>` : ''}</div>`);
+    const yourDaysTag = youGoing ? attendDaysTag(you, f) : '';
+    if (youGoing) recapRows.push(`<div class="rf-recap-row"><span>🎟️ You sent it${yourDaysTag ? ` · ${escHtml(yourDaysTag)}` : ''}</span>${yourTicket ? `<span class="ticket-type-list-badge ${yourTicket.color}">${escHtml(yourTicket.label)}</span>` : ''}</div>`);
     if (youGoing && lineupCount) recapRows.push(`<div class="rf-recap-row"><span>🎧 Caught ${seenCount} of ${lineupCount} set${lineupCount !== 1 ? 's' : ''}</span><button type="button" class="rf-mini-btn" onclick="raveFocusSwitchTab('lineup')">Mark sets</button></div>`);
     const recapCard = recapRows.length
       ? `<div class="rf-card">${recapRows.join('')}</div>`
@@ -42804,18 +42986,37 @@
         <span class="rf-crew-name">${escHtml(displayName(r))}${r.isYou ? ' <span class="rf-you">(you)</span>' : ''}</span>
         ${badge}
       </div>`;
+    const festDays = festDayCount(f);
+    if (_raveFocusDayFilterFestId !== f.id) {
+      _raveFocusDayFilterFestId = f.id;
+      const liveDay = d && festDays > 1 ? Math.floor((TODAY - d) / 86400000) + 1 : 0;
+      _raveFocusDayFilter = liveDay >= 1 && liveDay <= festDays ? liveDay : 0;
+    }
+    const dayFilter = _raveFocusDayFilter <= festDays ? _raveFocusDayFilter : 0;
     const goerRows = goers.map(g => {
       const info = ticketOf(g);
-      const badge = info
+      const daysTag = attendDaysTag(g, f);
+      const badge = (daysTag ? `<span class="rf-badge-muted rf-days-badge">${escHtml(daysTag)}</span>` : '') + (info
         ? `<span class="ticket-type-list-badge ${info.color}">${escHtml(info.key === 'other' ? info.label : info.abbr)}</span>`
-        : `<span class="rf-badge-muted">No ticket</span>`;
-      return crewRow(g, badge, 'rf-ring-going');
+        : `<span class="rf-badge-muted">No ticket</span>`);
+      const days = attendDaysFor(g, f);
+      return crewRow(g, badge, 'rf-ring-going')
+        .replace('<div class="rf-crew-row"', `<div class="rf-crew-row" data-days="${days.join(',')}"${dayFilter && !days.includes(dayFilter) ? ' hidden' : ''}`);
     }).join('');
+    const goersShown = dayFilter ? goers.filter(g => attendDaysFor(g, f).includes(dayFilter)).length : goers.length;
+    // "Who's here which day" — All · Fri · Sat · Sun, each with a headcount.
+    const dayFilterHtml = festDays > 1 && goers.length ? `
+      <div class="rf-day-filter" id="rf-day-filter" role="group" aria-label="Filter crew by day">
+        ${[0, ...Array.from({ length: festDays }, (_, i) => i + 1)].map(n => {
+          const cnt = n ? goers.filter(g => attendDaysFor(g, f).includes(n)).length : goers.length;
+          return `<button type="button" class="rf-day-chip${n === dayFilter ? ' active' : ''}" data-day="${n}" aria-pressed="${n === dayFilter}" onclick="raveFocusFilterDay(${n})">${n ? escHtml(festDayLabel(f, n)) : 'All'} <span>${cnt}</span></button>`;
+        }).join('')}
+      </div>` : '';
     const interestedRows = interestedPeople.map(p => crewRow(p, `<span class="ticket-type-list-badge cyan">Interested</span>`, 'rf-ring-interested')).join('');
     // Rave Check: meter on top, "Not answered yet" under Interested (upcoming raves only).
     const crewPanel = `
       ${isUpcoming ? `<div id="rc-meter-wrap">${raveCheckMeterHTML(f, goers, interestedPeople)}</div>` : ''}
-      ${goers.length ? `<div class="rf-section-label">${isUpcoming ? 'Going' : 'Sent it'} · ${goers.length}</div><div class="rf-card rf-list">${goerRows}</div>` : ''}
+      ${goers.length ? `<div class="rf-section-label">${isUpcoming ? 'Going' : 'Sent it'} · <span id="rf-goer-count">${goersShown}</span></div>${dayFilterHtml}<div class="rf-card rf-list" id="rf-goer-list">${goerRows}</div>` : ''}
       ${interestedPeople.length ? `<div class="rf-section-label">Interested · ${interestedPeople.length}</div><div class="rf-card rf-list">${interestedRows}</div>` : ''}
       ${isUpcoming ? `<div id="rc-crew-wrap">${raveCheckCrewHTML(f, goers, interestedPeople, miniAvatar)}</div>` : ''}
       ${!crewPeople.length ? `<div class="rf-card rf-empty">Nobody from the fam yet</div>` : ''}
@@ -43175,6 +43376,7 @@
     let announceGoing = null;
     if (isGoing) {
       you.festIds = you.festIds.filter(fid => String(fid) !== String(festId));
+      if (you.attendDays) delete you.attendDays[festId]; // the RSVP row (and its days) is deleted
       hapticImpact('LIGHT');
       showToast('Removed from your raves');
     } else {
@@ -43676,6 +43878,44 @@
   // The Rave Focus popup's Going segment opens it too, and it re-renders
   // that popup on close.
   let _goingOptionsFestId = null;
+  // Day picks for a multi-day rave while the sheet is open. Saved straight
+  // away if you're already going; otherwise applied when you confirm going.
+  let _goingOptionsDays = null;
+
+  function goingOptionsDaysHTML(festId) {
+    const f = getFestival(festId);
+    const n = festDayCount(f);
+    if (!f || n < 2 || !_goingOptionsDays) return '';
+    const chips = Array.from({ length: n }, (_, i) => i + 1).map(d => {
+      const on = _goingOptionsDays.has(d);
+      return `<button type="button" class="going-ticket-chip going-day-chip${on ? ' picked' : ''}" aria-pressed="${on}" onclick="goingOptionsToggleDay('${escJsAttr(festId)}', ${d})">${escHtml(festDayLabel(f, d))}</button>`;
+    }).join('');
+    const count = _goingOptionsDays.size;
+    return `
+      <div class="going-days-label">Which days? <span>${count === n ? 'All days' : `${count} of ${n} days`}</span></div>
+      <div class="going-ticket-chips going-day-chips">${chips}</div>`;
+  }
+
+  function goingOptionsToggleDay(festId, day) {
+    if (!_goingOptionsDays) return;
+    if (_goingOptionsDays.has(day)) {
+      if (_goingOptionsDays.size === 1) { showToast('Pick at least one day'); return; }
+      _goingOptionsDays.delete(day);
+    } else {
+      _goingOptionsDays.add(day);
+    }
+    hapticImpact('LIGHT');
+    const you = squad.find(r => r.isYou);
+    const youGoing = you && (you.festIds || []).some(fid => String(fid) === String(festId));
+    if (youGoing) saveMyAttendDays(festId, [..._goingOptionsDays]);
+    const wrap = document.getElementById('going-options-days-wrap');
+    if (wrap) wrap.innerHTML = goingOptionsDaysHTML(festId);
+  }
+
+  // Called right after a not-yet-going raver confirms Going from the sheet.
+  function goingOptionsApplyDraftDays(festId) {
+    if (_goingOptionsDays) saveMyAttendDays(festId, [..._goingOptionsDays]);
+  }
 
   function openGoingOptionsSheet(festId) {
     if (String(festId).startsWith('temp_')) { showToast('Still saving. Try again in a moment'); return; }
@@ -43688,16 +43928,22 @@
     const d = festDate(f);
     const isUpcoming = d && d >= TODAY;
     const currentTicket = (you.ticketTypes || {})[festId];
+    _goingOptionsDays = festDayCount(f) > 1 ? new Set(attendDaysFor(you, f)) : null;
     const chipsHtml = TICKET_TYPES.map(t => {
       const picked = currentTicket?.type === t.key;
       const onclick = t.key === 'other' ? `goingOptionsShowOtherInput('${festId}')` : `goingOptionsPickTicketType('${festId}', '${t.key}')`;
       return `<button type="button" class="going-ticket-chip ${t.color}${picked ? ' picked' : ''}" onclick="${onclick}">${escHtml(t.abbr)}</button>`;
     }).join('');
     const otherCurrentLabel = currentTicket?.type === 'other' ? (currentTicket.other || '') : '';
-    const title = youGoing
+    const pastMultiDay = youGoing && !isUpcoming && festDayCount(f) > 1;
+    const title = pastMultiDay
+      ? '🎟️ You sent it — fix your ticket & days'
+      : youGoing
       ? `🎟️ You're ${isUpcoming ? 'going' : 'in'} — set your ticket`
       : `🎟️ Going to ${escHtml(f.name)}?`;
-    const subtitle = youGoing
+    const subtitle = pastMultiDay
+      ? 'Fix your ticket or the days you made it to. Your stats update right away.'
+      : youGoing
       ? 'Tap a ticket type to set it, or change your RSVP below.'
       : "Pick a ticket type if you know it, or just confirm you're in.";
     const footerButtons = youGoing
@@ -43714,6 +43960,7 @@
         <p class="text-hint">${subtitle}</p>
       </div>
       <div class="going-ticket-chips">${chipsHtml}</div>
+      <div id="going-options-days-wrap">${goingOptionsDaysHTML(festId)}</div>
       <div id="going-options-other-wrap" style="display:${currentTicket?.type === 'other' ? '' : 'none'};margin:0 0 14px;">
         <input class="form-input" id="going-options-other-input" aria-label="Ticket type" placeholder="e.g. Weekend Camping Pass" maxlength="40" value="${escHtml(otherCurrentLabel)}">
         <button class="btn btn-primary btn-wide" style="margin-top:8px;" onclick="goingOptionsConfirmOther('${escJsAttr(festId)}')">Set ticket</button>
@@ -43726,10 +43973,12 @@
   function closeGoingOptionsSheet() {
     document.getElementById('going-options-sheet-overlay').classList.remove('open');
     _goingOptionsFestId = null;
+    _goingOptionsDays = null;
     // Keep the Ticket Mix list (and the Stats page card underneath it) fresh
     // if a ticket type changed while either was the visible page.
     if (document.getElementById('page-ticket-mix')?.classList.contains('active')) renderTicketMixPage();
     if (document.getElementById('page-stats')?.classList.contains('active')) loadStatsPage();
+    if (document.getElementById('page-days-stats')?.classList.contains('active')) renderDaysStatsPage();
     if (document.getElementById('rave-focus-overlay')?.classList.contains('open') && editingFestivalId) openRaveFocus(editingFestivalId);
   }
 
@@ -43743,7 +43992,7 @@
   function goingOptionsPickTicketType(festId, type) {
     const you = squad.find(r => r.isYou);
     const wasGoing = you && (you.festIds || []).some(fid => String(fid) === String(festId));
-    if (!wasGoing) toggleGoingToFest(festId);
+    if (!wasGoing) { toggleGoingToFest(festId); goingOptionsApplyDraftDays(festId); }
     saveMyTicketType(festId, type, null);
     closeGoingOptionsSheet();
   }
@@ -43752,13 +44001,14 @@
     const value = (document.getElementById('going-options-other-input')?.value || '').trim();
     const you = squad.find(r => r.isYou);
     const wasGoing = you && (you.festIds || []).some(fid => String(fid) === String(festId));
-    if (!wasGoing) toggleGoingToFest(festId);
+    if (!wasGoing) { toggleGoingToFest(festId); goingOptionsApplyDraftDays(festId); }
     saveMyTicketType(festId, 'other', value);
     closeGoingOptionsSheet();
   }
 
   function goingOptionsJustGoing(festId) {
     toggleGoingToFest(festId);
+    goingOptionsApplyDraftDays(festId);
     closeGoingOptionsSheet();
   }
 
@@ -47825,7 +48075,7 @@
     const thisYear = now.getFullYear();
     const totalRaves = myFests.length;
     const lifetimeRaves = lifetimeFests.length;
-    const sumDays = list => list.reduce((sum, f) => sum + (Number(f.days) || 1), 0);
+    const sumDays = list => list.reduce((sum, f) => sum + attendedDayCount(you, f), 0);
     const countCities = list => new Set(list.map(f => f.location).filter(Boolean).map(l => l.split(',')[0].trim())).size;
     const totalDays = sumDays(myFests);
     const cityCount = countCities(myFests);
@@ -48362,7 +48612,7 @@
     const now = new Date();
     const thisYear = now.getFullYear();
     const totalRaves = myFests.length;
-    const totalDays = myFests.reduce((sum, f) => sum + (Number(f.days) || 1), 0);
+    const totalDays = myFests.reduce((sum, f) => sum + attendedDayCount(you, f), 0);
     const cities = [...new Set(myFests.map(f => f.location).filter(Boolean).map(l => l.split(',')[0].trim()))];
 
     const emojiCounts = {};
@@ -49659,8 +49909,9 @@
     const page = document.getElementById('page-days-stats');
     const isYearView = /^\d{4}$/.test(_statsRange);
     const rangeChips = statsRangeChipsHTML(lifetimeFests);
-    const lifetimeDays = lifetimeFests.filter(f => f.date).reduce((sum, f) => sum + (Number(f.days) || 1), 0);
-    const rangedDays = myFests.reduce((sum, f) => sum + (Number(f.days) || 1), 0);
+    const you = squad.find(r => r.isYou);
+    const lifetimeDays = lifetimeFests.filter(f => f.date).reduce((sum, f) => sum + attendedDayCount(you, f), 0);
+    const rangedDays = myFests.reduce((sum, f) => sum + attendedDayCount(you, f), 0);
     const rangeHtml = rangeChips ? rangeChips + statsRangeCaptionHTML(rangedDays, lifetimeDays, 'days') : '';
 
     if (!myFests.length) {
@@ -49680,19 +49931,25 @@
     await loadChartJs().catch(() => {});
     if (!page.classList.contains('active')) return; // navigated away while Chart.js was loading
 
-    const totalDays = myFests.reduce((sum, f) => sum + (Number(f.days) || 1), 0);
+    const totalDays = myFests.reduce((sum, f) => sum + attendedDayCount(you, f), 0);
     const dayCounts = Array(7).fill(0);
     const monthNameCounts = Array(12).fill(0);
     const monthKeyCounts = {};
+    // Every day you actually attended counts — a Fri–Sun fest adds to Fri,
+    // Sat and Sun, and one that runs past month-end lands in both months.
     myFests.forEach(f => {
-      const d = festDate(f);
-      if (!d) return;
-      dayCounts[d.getDay()]++;
-      monthNameCounts[d.getMonth()]++;
-      const key = `${d.getFullYear()}-${d.getMonth()}`;
-      if (!monthKeyCounts[key]) monthKeyCounts[key] = { count: 0, label: `${MONTH_NAMES[d.getMonth()]} ${d.getFullYear()}` };
-      monthKeyCounts[key].count++;
+      attendDaysFor(you, f).forEach(n => {
+        const d = festDayDate(f, n);
+        if (!d) return;
+        dayCounts[d.getDay()]++;
+        monthNameCounts[d.getMonth()]++;
+        const key = `${d.getFullYear()}-${d.getMonth()}`;
+        if (!monthKeyCounts[key]) monthKeyCounts[key] = { count: 0, raves: new Set(), label: `${MONTH_NAMES[d.getMonth()]} ${d.getFullYear()}` };
+        monthKeyCounts[key].count++;
+        monthKeyCounts[key].raves.add(String(f.id));
+      });
     });
+    const fullSend = fullSendStats(you, myFests);
 
     const topDayIdx = dayCounts.indexOf(Math.max(...dayCounts));
     const topMonthNameIdx = monthNameCounts.indexOf(Math.max(...monthNameCounts));
@@ -49733,10 +49990,13 @@
           <div class="stats-personality-emoji">🔥</div>
           <div>
             <div class="stats-personality-label">${escHtml(bestMonthEntry.label)}</div>
-            <div class="stats-personality-sub">${bestMonthEntry.count} rave${bestMonthEntry.count !== 1 ? 's' : ''} that month</div>
+            <div class="stats-personality-sub">${bestMonthEntry.count} day${bestMonthEntry.count !== 1 ? 's' : ''} raved across ${bestMonthEntry.raves.size} rave${bestMonthEntry.raves.size !== 1 ? 's' : ''}</div>
           </div>
         </div>
       </div>` : ''}
+
+      ${fullSendCardHTML(fullSend)}
+      ${myMultiDayListHTML(you, myFests)}
     `;
 
     if (window.Chart) {
