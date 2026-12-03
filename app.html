@@ -11809,7 +11809,7 @@
 
   // App version shown in Settings — bump on every meaningful change and
   // keep in sync with the "version" field in package.json.
-  const APP_VERSION = '2.66.1';
+  const APP_VERSION = '2.66.2';
 
   // ===== SUPABASE INIT =====
   const SUPA_URL  = 'https://tvpgopciioqbqmjjjigh.supabase.co';
@@ -26363,7 +26363,9 @@
   // Huddle and lands on the rave, raver, Rave Plan or crew tile it's about.
   async function openHuddleActivityLink(el) {
     // Lifting the finger after a long-press fires a click — that opened the menu, not the link.
-    if (Date.now() - _huddleLongPressAt < 700) return;
+    // Swallow exactly that one click, however long the finger was held (a fixed
+    // time window let a slow lift — or a slow CI runner — follow the link).
+    if (_huddleLongPressPending) { _huddleLongPressPending = false; return; }
     let link;
     try { link = JSON.parse(el.dataset.link || ''); } catch (e) { return; }
     const crewId = _huddleActiveCrewId;
@@ -27658,10 +27660,11 @@
   // away — React, Reply, Mark unread… A scroll (touchmove) cancels it.
   function huddleRowTouchStart(row) {
     clearTimeout(_huddleRowPressTimer);
+    _huddleLongPressPending = false; // a fresh touch: any earlier long-press's click is long gone
     _huddleRowPressTimer = setTimeout(() => {
       document.querySelectorAll('.hd-row-open').forEach(r => { if (r !== row) r.classList.remove('hd-row-open'); });
       row.classList.add('hd-row-open');
-      _huddleLongPressAt = Date.now();
+      _huddleLongPressPending = true;
       hapticImpact('MEDIUM');
       const menuId = `huddle-bubble-menu-${row.dataset.mid}`;
       const menu = document.getElementById(menuId);
@@ -27669,7 +27672,7 @@
     }, 420);
   }
   function huddleRowTouchEnd() { clearTimeout(_huddleRowPressTimer); }
-  let _huddleLongPressAt = 0;
+  let _huddleLongPressPending = false;
 
   // ── Inline composer forms (meetup / beacon / link-share) — mutually exclusive ──
   function huddleHideAllInlineForms() {
