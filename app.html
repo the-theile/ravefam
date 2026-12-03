@@ -1269,6 +1269,14 @@
   .rf-you { font-size: 0.74rem; font-weight: 500; color: var(--muted); }
   .rf-badge-muted { font-family: 'Outfit', sans-serif; font-weight: 700; font-size: 0.66rem; padding: 2px 8px; border-radius: 100px; white-space: nowrap;
     color: var(--muted); border: 1px dashed #3a3a4c; }
+  .rf-crew-row[hidden] { display: none; }
+  .rf-days-badge { color: var(--neon-cyan); border: 1px solid rgba(var(--neon-cyan-rgb),0.35); margin-right: 6px; }
+  .rf-day-filter { display: flex; gap: 6px; overflow-x: auto; margin: 0 0 8px; padding-bottom: 2px; scrollbar-width: none; }
+  .rf-day-filter::-webkit-scrollbar { display: none; }
+  .rf-day-chip { flex: 0 0 auto; font-family: 'Outfit', sans-serif; font-weight: 700; font-size: 0.76rem; padding: 6px 12px; border-radius: 100px; cursor: pointer;
+    color: var(--muted); background: rgba(var(--white-rgb),0.04); border: 1px solid rgba(var(--white-rgb),0.12); }
+  .rf-day-chip span { opacity: 0.7; margin-left: 2px; }
+  .rf-day-chip.active { color: var(--neon-cyan); border-color: rgba(var(--neon-cyan-rgb),0.55); background: rgba(var(--neon-cyan-rgb),0.1); }
   .rf-info-row { display: flex; gap: 12px; padding: 12px 0; }
   .rf-info-icon { width: 22px; display: flex; justify-content: center; padding-top: 2px; flex-shrink: 0; color: var(--muted); }
   .rf-info-label { font-family: 'Outfit', sans-serif; font-weight: 700; font-size: 0.66rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.1em; }
@@ -11801,7 +11809,7 @@
 
   // App version shown in Settings — bump on every meaningful change and
   // keep in sync with the "version" field in package.json.
-  const APP_VERSION = '2.65.0';
+  const APP_VERSION = '2.66.0';
 
   // ===== SUPABASE INIT =====
   const SUPA_URL  = 'https://tvpgopciioqbqmjjjigh.supabase.co';
@@ -40267,6 +40275,35 @@
     if (days.length === n) return '';
     return days.length === 1 ? `${festDayLabel(f, days[0])} only` : `${days.length} of ${n} days`;
   }
+  // "Full Send" — how often you do every day of a multi-day rave. Tiers read
+  // like TICKET_PERSONALITY; the card only shows once you've hit a multi-day.
+  const FULL_SEND_TIERS = [
+    { min: 0.8, emoji: '🔥', label: 'Full Send',    sub: 'Gates open to last track, every single day' },
+    { min: 0.4, emoji: '🎢', label: 'Pick & Mix',   sub: 'You choose your days and make them count' },
+    { min: 0,   emoji: '🎯', label: 'Day Tripper',  sub: 'One perfect day beats three tired ones' }
+  ];
+  function fullSendStats(raver, fests) {
+    const multi = (fests || []).filter(f => festDayCount(f) > 1);
+    const full = multi.filter(f => attendsAllDays(raver, f)).length;
+    return { multi: multi.length, full, pct: multi.length ? full / multi.length : 0 };
+  }
+  function fullSendCardHTML(st) {
+    if (!st || !st.multi) return '';
+    const tier = FULL_SEND_TIERS.find(t => st.pct >= t.min);
+    const pct = Math.round(st.pct * 100);
+    return `
+      <div class="stats-section-card">
+        <div class="stats-section-title">💯 Full Send Rate</div>
+        <div class="stats-personality" style="background:linear-gradient(135deg, rgba(var(--neon-pink-rgb),0.14), rgba(var(--neon-pink-rgb),0.04));border-color:rgba(var(--neon-pink-rgb),0.3);">
+          <div class="stats-personality-emoji">${tier.emoji}</div>
+          <div>
+            <div class="stats-personality-label">${escHtml(tier.label)} · ${pct}%</div>
+            <div class="stats-personality-sub">Every day at ${st.full} of ${st.multi} multi-day rave${st.multi !== 1 ? 's' : ''}. ${escHtml(tier.sub)}</div>
+          </div>
+        </div>
+      </div>`;
+  }
+
   // Saves your own day picks for a rave you're Going to. Picking every day
   // stores null, so "all days" stays the single canonical value.
   function saveMyAttendDays(festId, days) {
@@ -42661,6 +42698,31 @@
   // a different rave is opened.
   let _raveFocusTab = 'plan';
   let _raveFocusTabFestId = null;
+  // Crew tab day filter for multi-day raves (0 = all days). Resets per rave,
+  // defaulting to today's day while the rave is live.
+  let _raveFocusDayFilter = 0;
+  let _raveFocusDayFilterFestId = null;
+
+  // Shows only the goers attending day `n` (0 = everyone). Rows carry their
+  // days in data-days, so this just toggles visibility — no full re-render.
+  function raveFocusFilterDay(n) {
+    _raveFocusDayFilter = n;
+    const list = document.getElementById('rf-goer-list');
+    if (!list) return;
+    let shown = 0;
+    list.querySelectorAll('.rf-crew-row').forEach(row => {
+      const on = !n || (row.dataset.days || '').split(',').includes(String(n));
+      row.hidden = !on;
+      if (on) shown++;
+    });
+    document.querySelectorAll('#rf-day-filter .rf-day-chip').forEach(c => {
+      const active = Number(c.dataset.day) === n;
+      c.classList.toggle('active', active);
+      c.setAttribute('aria-pressed', active);
+    });
+    const count = document.getElementById('rf-goer-count');
+    if (count) count.textContent = shown;
+  }
 
   function openRaveFocus(festId) {
     const f = getFestival(festId);
@@ -42868,7 +42930,8 @@
     const yourTicket = youGoing ? ticketOf(you) : null;
     const seenCount = youGoing ? myLineupSightingIds(f.id).size : 0;
     const recapRows = [];
-    if (youGoing) recapRows.push(`<div class="rf-recap-row"><span>🎟️ You sent it</span>${yourTicket ? `<span class="ticket-type-list-badge ${yourTicket.color}">${escHtml(yourTicket.label)}</span>` : ''}</div>`);
+    const yourDaysTag = youGoing ? attendDaysTag(you, f) : '';
+    if (youGoing) recapRows.push(`<div class="rf-recap-row"><span>🎟️ You sent it${yourDaysTag ? ` · ${escHtml(yourDaysTag)}` : ''}</span>${yourTicket ? `<span class="ticket-type-list-badge ${yourTicket.color}">${escHtml(yourTicket.label)}</span>` : ''}</div>`);
     if (youGoing && lineupCount) recapRows.push(`<div class="rf-recap-row"><span>🎧 Caught ${seenCount} of ${lineupCount} set${lineupCount !== 1 ? 's' : ''}</span><button type="button" class="rf-mini-btn" onclick="raveFocusSwitchTab('lineup')">Mark sets</button></div>`);
     const recapCard = recapRows.length
       ? `<div class="rf-card">${recapRows.join('')}</div>`
@@ -42888,18 +42951,37 @@
         <span class="rf-crew-name">${escHtml(displayName(r))}${r.isYou ? ' <span class="rf-you">(you)</span>' : ''}</span>
         ${badge}
       </div>`;
+    const festDays = festDayCount(f);
+    if (_raveFocusDayFilterFestId !== f.id) {
+      _raveFocusDayFilterFestId = f.id;
+      const liveDay = d && festDays > 1 ? Math.floor((TODAY - d) / 86400000) + 1 : 0;
+      _raveFocusDayFilter = liveDay >= 1 && liveDay <= festDays ? liveDay : 0;
+    }
+    const dayFilter = _raveFocusDayFilter <= festDays ? _raveFocusDayFilter : 0;
     const goerRows = goers.map(g => {
       const info = ticketOf(g);
-      const badge = info
+      const daysTag = attendDaysTag(g, f);
+      const badge = (daysTag ? `<span class="rf-badge-muted rf-days-badge">${escHtml(daysTag)}</span>` : '') + (info
         ? `<span class="ticket-type-list-badge ${info.color}">${escHtml(info.key === 'other' ? info.label : info.abbr)}</span>`
-        : `<span class="rf-badge-muted">No ticket</span>`;
-      return crewRow(g, badge, 'rf-ring-going');
+        : `<span class="rf-badge-muted">No ticket</span>`);
+      const days = attendDaysFor(g, f);
+      return crewRow(g, badge, 'rf-ring-going')
+        .replace('<div class="rf-crew-row"', `<div class="rf-crew-row" data-days="${days.join(',')}"${dayFilter && !days.includes(dayFilter) ? ' hidden' : ''}`);
     }).join('');
+    const goersShown = dayFilter ? goers.filter(g => attendDaysFor(g, f).includes(dayFilter)).length : goers.length;
+    // "Who's here which day" — All · Fri · Sat · Sun, each with a headcount.
+    const dayFilterHtml = festDays > 1 && goers.length ? `
+      <div class="rf-day-filter" id="rf-day-filter" role="group" aria-label="Filter crew by day">
+        ${[0, ...Array.from({ length: festDays }, (_, i) => i + 1)].map(n => {
+          const cnt = n ? goers.filter(g => attendDaysFor(g, f).includes(n)).length : goers.length;
+          return `<button type="button" class="rf-day-chip${n === dayFilter ? ' active' : ''}" data-day="${n}" aria-pressed="${n === dayFilter}" onclick="raveFocusFilterDay(${n})">${n ? escHtml(festDayLabel(f, n)) : 'All'} <span>${cnt}</span></button>`;
+        }).join('')}
+      </div>` : '';
     const interestedRows = interestedPeople.map(p => crewRow(p, `<span class="ticket-type-list-badge cyan">Interested</span>`, 'rf-ring-interested')).join('');
     // Rave Check: meter on top, "Not answered yet" under Interested (upcoming raves only).
     const crewPanel = `
       ${isUpcoming ? `<div id="rc-meter-wrap">${raveCheckMeterHTML(f, goers, interestedPeople)}</div>` : ''}
-      ${goers.length ? `<div class="rf-section-label">${isUpcoming ? 'Going' : 'Sent it'} · ${goers.length}</div><div class="rf-card rf-list">${goerRows}</div>` : ''}
+      ${goers.length ? `<div class="rf-section-label">${isUpcoming ? 'Going' : 'Sent it'} · <span id="rf-goer-count">${goersShown}</span></div>${dayFilterHtml}<div class="rf-card rf-list" id="rf-goer-list">${goerRows}</div>` : ''}
       ${interestedPeople.length ? `<div class="rf-section-label">Interested · ${interestedPeople.length}</div><div class="rf-card rf-list">${interestedRows}</div>` : ''}
       ${isUpcoming ? `<div id="rc-crew-wrap">${raveCheckCrewHTML(f, goers, interestedPeople, miniAvatar)}</div>` : ''}
       ${!crewPeople.length ? `<div class="rf-card rf-empty">Nobody from the fam yet</div>` : ''}
@@ -49812,15 +49894,21 @@
     const dayCounts = Array(7).fill(0);
     const monthNameCounts = Array(12).fill(0);
     const monthKeyCounts = {};
+    // Every day you actually attended counts — a Fri–Sun fest adds to Fri,
+    // Sat and Sun, and one that runs past month-end lands in both months.
     myFests.forEach(f => {
-      const d = festDate(f);
-      if (!d) return;
-      dayCounts[d.getDay()]++;
-      monthNameCounts[d.getMonth()]++;
-      const key = `${d.getFullYear()}-${d.getMonth()}`;
-      if (!monthKeyCounts[key]) monthKeyCounts[key] = { count: 0, label: `${MONTH_NAMES[d.getMonth()]} ${d.getFullYear()}` };
-      monthKeyCounts[key].count++;
+      attendDaysFor(you, f).forEach(n => {
+        const d = festDayDate(f, n);
+        if (!d) return;
+        dayCounts[d.getDay()]++;
+        monthNameCounts[d.getMonth()]++;
+        const key = `${d.getFullYear()}-${d.getMonth()}`;
+        if (!monthKeyCounts[key]) monthKeyCounts[key] = { count: 0, raves: new Set(), label: `${MONTH_NAMES[d.getMonth()]} ${d.getFullYear()}` };
+        monthKeyCounts[key].count++;
+        monthKeyCounts[key].raves.add(String(f.id));
+      });
     });
+    const fullSend = fullSendStats(you, myFests);
 
     const topDayIdx = dayCounts.indexOf(Math.max(...dayCounts));
     const topMonthNameIdx = monthNameCounts.indexOf(Math.max(...monthNameCounts));
@@ -49861,10 +49949,12 @@
           <div class="stats-personality-emoji">🔥</div>
           <div>
             <div class="stats-personality-label">${escHtml(bestMonthEntry.label)}</div>
-            <div class="stats-personality-sub">${bestMonthEntry.count} rave${bestMonthEntry.count !== 1 ? 's' : ''} that month</div>
+            <div class="stats-personality-sub">${bestMonthEntry.count} day${bestMonthEntry.count !== 1 ? 's' : ''} raved across ${bestMonthEntry.raves.size} rave${bestMonthEntry.raves.size !== 1 ? 's' : ''}</div>
           </div>
         </div>
       </div>` : ''}
+
+      ${fullSendCardHTML(fullSend)}
     `;
 
     if (window.Chart) {
