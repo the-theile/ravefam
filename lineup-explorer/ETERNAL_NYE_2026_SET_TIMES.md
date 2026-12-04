@@ -2,7 +2,7 @@
 
 Orlando Amphitheater, Orlando FL • Dec 30–31, 2026. Local time (America/New_York, EST).
 Source: official in-app schedule (screenshots shared Dec 4 2026). Start times only; ends are inferred.
-Truncated b2b names were matched to the billed lineup: "Medicine Place b2b S…" = Salty, "Hydraulix b2b Shan…" = Shanghai Doom, "Fractal Bloom b2b V…" = Valleria, "Jantsen b2b Hairita…" = Hairitage, "Lotus Tape b2b Broh…" = Brohaun, "Caspa b2b The Widdl…" = The Widdler.
+Truncated b2b names were matched to the billed lineup: "Medicine Place b2b S…" = Salty (confirmed), "Hydraulix b2b Shan…" = Shanghai Doom, "Fractal Bloom b2b V…" = Valleria, "Jantsen b2b Hairita…" = Hairitage, "Lotus Tape b2b Broh…" = Brohaun, "Caspa b2b The Widdl…" = The Widdler.
 
 ## Wed 12/30
 

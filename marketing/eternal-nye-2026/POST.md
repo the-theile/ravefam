@@ -32,8 +32,8 @@
 4. "Pick your sets. See the clashes." Two phones: the Eternal Lineup Explorer showing Dec 31 set times, and a personal schedule with overlap warnings.
 5. "Your crew. One NYE plan." Download on the App Store badge and myravefam.com.
 
-## Before posting
-- "Medicine Place b2b S…" was cut off in the official schedule; the slides read **Salty** (the only other Limbo act billed that day). Confirm before posting.
+## Notes
+- "Medicine Place b2b S…" was cut off in the official schedule; confirmed as **Salty** (Dec 4 2026).
 
 ## Rebuild
 From the repo root (needs `@playwright/test` installed: `npm install --no-save @playwright/test@1.56.0`):
