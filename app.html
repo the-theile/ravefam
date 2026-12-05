@@ -11785,7 +11785,7 @@
 
   // App version shown in Settings — bump on every meaningful change and
   // keep in sync with the "version" field in package.json.
-  const APP_VERSION = '2.67.2';
+  const APP_VERSION = '2.67.3';
 
   // ===== SUPABASE INIT =====
   const SUPA_URL  = 'https://tvpgopciioqbqmjjjigh.supabase.co';
@@ -19627,6 +19627,17 @@
   function isFestAchieved(f) {
     const d = festDate(f);
     return !(d && d >= TODAY);
+  }
+
+  // Is an RSVP on this rave still Huddle news? Upcoming raves are; a past one
+  // only if its last day was within HUDDLE_RECENT_PAST_DAYS. Backfilling your
+  // rave history logs quietly instead of flooding every crew's Huddle.
+  const HUDDLE_RECENT_PAST_DAYS = 3;
+  function isFestHuddleNews(f) {
+    const d = festDate(f);
+    if (!d) return true;
+    d.setDate(d.getDate() + Math.max(1, Number(f.days) || 1) - 1 + HUDDLE_RECENT_PAST_DAYS);
+    return d >= TODAY;
   }
 
   function parseFestDate(when) {
@@ -43400,14 +43411,14 @@
       // Let each of your crews know — skip Secret crews, same posture as notifyCrewMembers.
       // Posted only once the RSVP is saved (below), so the Huddle never
       // announces a "going" the server didn't keep.
-      if (currentUser && fest) {
+      if (currentUser && fest && isFestHuddleNews(fest)) {
         const who = displayName(you).split(' ')[0];
         const activityMsg = isPast ? `🎟️ ${who} sent it at ${fest.name}!` : `🎪 ${who} is going to ${fest.name}!`;
         const youId = you.id;
         announceGoing = () => crews.filter(c => c.status !== 'secret' && (c.squadIds || []).some(id => String(id) === String(youId)))
           .forEach(c => postCrewActivity(c.id, activityMsg, { k: 'rave', id: fest.id }));
-        if (!isPast) maybeFirstRsvpMoment(fest);
       }
+      if (currentUser && fest && !isPast) maybeFirstRsvpMoment(fest);
     }
     renderSetupPill();
     renderEvents();
@@ -43517,8 +43528,11 @@
       you.interestedFestIds.push(fest ? fest.id : festId);
       hapticImpact('MEDIUM');
       showToast(`Watching ${fest?.name || 'that rave'}`);
-      // Same crews as a Going RSVP (non-Secret ones you're in).
-      if (currentUser && fest) {
+      // Same crews as a Going RSVP (non-Secret ones you're in). Interest in a
+      // rave that's already over isn't news.
+      const festLastDay = fest && festDate(fest);
+      if (festLastDay) festLastDay.setDate(festLastDay.getDate() + Math.max(1, Number(fest.days) || 1) - 1);
+      if (currentUser && fest && !(festLastDay && festLastDay < TODAY)) {
         const msg = `👀 ${displayName(you).split(' ')[0]} is interested in ${fest.name}`;
         crews.filter(c => c.status !== 'secret' && (c.squadIds || []).some(id => String(id) === String(you.id)))
           .forEach(c => postCrewActivity(c.id, msg, { k: 'rave', id: fest.id }));
