@@ -48835,7 +48835,7 @@
     const story = card.firstElementChild;
     story.addEventListener('pointerdown', wrPressStart);
     ['pointerup', 'pointercancel', 'pointerleave'].forEach(t => story.addEventListener(t, wrPressEnd));
-    if (kind === 'share') wrFitPoster();
+    if (kind === 'share') { wrFitPoster(); wrPrepareShare(); }
     clearTimeout(_wr.timer);
     _wr.remaining = WRAPPED_SLIDE_MS;
     if (kind !== 'share') wrStartTimer();
@@ -48905,7 +48905,7 @@
         d.plur = { ...t, total: t.peace + t.love + t.unity + t.respect };
       }
     }
-    _wr = { d, slides: wrSlideList(d), i: 0, timer: null, remaining: WRAPPED_SLIDE_MS, pressAt: 0, suppressClick: false };
+    _wr = { d, slides: wrSlideList(d), i: 0, timer: null, remaining: WRAPPED_SLIDE_MS, pressAt: 0, suppressClick: false, shareToken: 0, blob: null };
     document.getElementById('wrapped-overlay').classList.add('open');
     document.addEventListener('keydown', wrKey);
     window.addEventListener('resize', wrFitPoster);
@@ -48921,48 +48921,92 @@
     document.getElementById('wrapped-card').innerHTML = '';
   }
 
-  // Exports the poster as a 1080×1920 PNG (a 360×640 offscreen copy at scale 3),
-  // then hands it to the share sheet (Instagram Stories etc.) or downloads it.
-  async function shareWrapped(saveOnly) {
+  // Renders the poster to a 1080×1920 PNG in the background as soon as the share
+  // slide opens, NOT on tap: iOS Safari only allows navigator.share() as the direct
+  // result of a tap, so the tap handler (shareWrapped) must not await html2canvas.
+  // Same reasoning and shape as prepareCrewShareImage.
+  async function wrPrepareShare() {
     if (!_wr) return;
-    const btns = document.querySelectorAll('#wrapped-card .wr-btn');
-    btns.forEach(b => { b.disabled = true; });
+    const token = ++_wr.shareToken;
+    _wr.blob = null;
+    wrShareButtons('preparing');
     await ensureHtml2Canvas();
+    if (!_wr || token !== _wr.shareToken) return;
+    if (typeof html2canvas === 'undefined') { wrShareButtons('failed'); return; }
     const holder = document.createElement('div');
     holder.className = 'wr-poster-export';
     holder.innerHTML = wrPosterHTML(_wr.d);
     document.body.appendChild(holder);
     const poster = holder.firstElementChild;
-    const year = _wr.d.year;
     try {
-      if (typeof html2canvas === 'undefined') throw new Error('no html2canvas');
-      // ignoreElements: see the crew share card's prepareCrewShareImage — skip
-      // everything that isn't the poster, inside it, or an ancestor of it (but
-      // always keep <head>, which holds the stylesheet).
-      const canvas = await html2canvas(poster, { backgroundColor: '#050509', scale: 3, width: 360, height: 640, useCORS: true, logging: false, ignoreElements: (el) => {
-        if (document.head.contains(el) || el === document.head) return false;
-        return el.tagName === 'VIDEO' || (el !== poster && !poster.contains(el) && !el.contains(poster));
-      } });
-      const blob = await new Promise(r => canvas.toBlob(r, 'image/png'));
-      if (!blob) throw new Error('no blob');
-      const file = new File([blob], `rave-wrapped-${year}.png`, { type: 'image/png' });
-      if (!saveOnly && navigator.canShare && navigator.canShare({ files: [file] })) {
-        try { await navigator.share({ files: [file], title: `My Rave Wrapped ${year} · RaveFAM` }); } catch {}
-      } else {
-        const url = URL.createObjectURL(blob);
-        try {
-          const a = document.createElement('a');
-          a.href = url; a.download = `rave-wrapped-${year}.png`; a.click();
-          showToast('Wrapped image saved');
-        } finally {
-          setTimeout(() => URL.revokeObjectURL(url), 1000);
-        }
-      }
-    } catch {
-      showToast('Screenshot this card to share');
+      if (document.fonts && document.fonts.ready) await withTimeout(document.fonts.ready, 3000, 'Loading fonts').catch(() => {});
+      // ignoreElements: keep only the poster, its descendants and ancestors, plus
+      // <head> (the stylesheet) — the app's hidden pages stall html2canvas's clone.
+      const canvas = await withTimeout(html2canvas(poster, {
+        backgroundColor: '#050509', scale: 3, width: 360, height: 640, useCORS: true, logging: false,
+        ignoreElements: (el) => {
+          if (document.head.contains(el) || el === document.head) return false;
+          return el.tagName === 'VIDEO' || (el !== poster && !poster.contains(el) && !el.contains(poster));
+        },
+      }), 15000, 'Rendering Wrapped');
+      const blob = await withTimeout(new Promise(r => canvas.toBlob(r, 'image/png')), 5000, 'Generating the image');
+      if (!_wr || token !== _wr.shareToken) return;
+      if (!blob) { wrShareButtons('failed'); return; }
+      _wr.blob = blob;
+      wrShareButtons('ready');
+    } catch (e) {
+      console.error('wrapped share: render failed', e && e.name, e && e.message);
+      if (_wr && token === _wr.shareToken) wrShareButtons('failed');
     } finally {
       holder.remove();
-      btns.forEach(b => { b.disabled = false; });
+    }
+  }
+
+  function wrShareButtons(state) {
+    const [primary, save] = document.querySelectorAll('#wrapped-card .wr-btn');
+    if (!primary) return;
+    const busy = state === 'preparing';
+    primary.disabled = busy; save.disabled = busy;
+    primary.textContent = busy ? 'Getting your image ready…' : 'Share to your Story';
+  }
+
+  // The tap handler: synchronous up to the share call, so iOS treats it as the
+  // direct result of the tap.
+  function shareWrapped(saveOnly) {
+    if (!_wr) return;
+    if (!_wr.blob) { toastError("Couldn't build the image. Screenshot this card instead"); return; }
+    wrShareBlob(_wr.blob, saveOnly);
+  }
+
+  async function wrShareBlob(blob, saveOnly) {
+    const year = _wr ? _wr.d.year : new Date().getFullYear();
+    const file = new File([blob], `rave-wrapped-${year}.png`, { type: 'image/png' });
+    if (!saveOnly && navigator.canShare && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], title: `My Rave Wrapped ${year} · RaveFAM` });
+        return;
+      } catch (e) {
+        if (e && e.name === 'AbortError') return; // closed the share sheet
+        console.error('wrapped share: navigator.share failed', e);
+      }
+    }
+    const url = URL.createObjectURL(blob);
+    if (isIOSSafari() || IS_NATIVE_APP) {
+      // <a download> isn't reliable on iOS: show the finished image in place so a
+      // long-press can save or share it (same fallback as the crew share card).
+      const fit = document.querySelector('#wrapped-card .wr-poster-fit');
+      if (fit) {
+        fit.innerHTML = `<img src="${url}" alt="Your Rave Wrapped ${year} poster" style="max-width:100%;max-height:100%;border-radius:18px;-webkit-touch-callout:default;user-select:auto;-webkit-user-select:auto;">`;
+        showToast('Press and hold the image to save it');
+        return;
+      }
+    }
+    try {
+      const a = document.createElement('a');
+      a.href = url; a.download = `rave-wrapped-${year}.png`; a.click();
+      showToast('Wrapped image saved');
+    } finally {
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
   }
 
