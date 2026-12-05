@@ -3378,10 +3378,10 @@
   .ar-create small { display: block; margin-top: 2px; font-weight: 400; font-size: 0.7rem; color: var(--muted); }
   .ar-note { margin: 10px 0 4px; padding: 9px 11px; border-radius: 12px; font-size: 0.78rem; line-height: 1.45; color: var(--neon-cyan); background: rgba(var(--neon-cyan-rgb),0.06); border: 1px solid rgba(var(--neon-cyan-rgb),0.3); }
   .ar-note.warn { color: var(--amber); background: rgba(var(--amber-rgb),0.07); border-color: rgba(var(--amber-rgb),0.45); }
-  .ar-row { display: flex; flex-wrap: wrap; gap: 0 10px; align-items: flex-end; }
-  .ar-row > .form-group { flex: 1 1 160px; min-width: 0; }
-  .ar-row input[type="date"] { -webkit-appearance: none; appearance: none; min-width: 0; width: 100%; }
-  .ar-row > .form-group.ar-days { flex: 0 0 auto; }
+  /* Date then Days, stacked: iOS date inputs refuse to shrink, so side by side they overlap. */
+  .ar-row { display: block; }
+  .ar-row > .form-group { min-width: 0; }
+  .ar-row input[type="date"] { -webkit-appearance: none; appearance: none; display: block; min-width: 0; width: 100%; max-width: 100%; box-sizing: border-box; }
   .ar-chips { display: flex; flex-wrap: wrap; gap: 6px; }
   .ar-chip { display: inline-flex; align-items: center; gap: 6px; padding: 7px 11px; border-radius: 99px; cursor: pointer; font: inherit; font-size: 0.78rem; font-weight: 700; color: var(--text); background: rgba(var(--white-rgb),0.03); border: 1px solid rgba(var(--white-rgb),0.14); }
   .ar-chip[aria-pressed="true"] { color: var(--neon-green); border-color: var(--neon-green); background: rgba(var(--neon-green-rgb),0.1); }
@@ -11786,7 +11786,7 @@
 
   // App version shown in Settings — bump on every meaningful change and
   // keep in sync with the "version" field in package.json.
-  const APP_VERSION = '2.67.4';
+  const APP_VERSION = '2.67.5';
 
   // ===== SUPABASE INIT =====
   const SUPA_URL  = 'https://tvpgopciioqbqmjjjigh.supabase.co';
@@ -38614,13 +38614,35 @@
           placeholder="e.g. Amsterdam, NL" autocomplete="off" maxlength="100"
           oninput="locSearchDebounce(this.value); clearLocCoords()"
           onkeydown="locKeydown(event)"
-          onblur="setTimeout(closeLoc,200)" ${canEditFest ? '' : 'disabled'}>
+          onblur="setTimeout(closeLoc,200); setTimeout(autoPinLocation,250)" ${canEditFest ? '' : 'disabled'}>
         <input type="hidden" id="fe-lat" value="${editRaveLastLocation.lat ?? ''}">
         <input type="hidden" id="fe-lng" value="${editRaveLastLocation.lng ?? ''}">
         <div class="loc-dropdown" id="loc-dropdown"></div>
       </div>
       ${venue ? `<div class="field-help">${escHtml(venue.name)} doesn't have a location set yet — add one here, or edit the venue's own listing.</div>` : ''}
     `;
+    addRaveValidate();
+    // Pre-filled text (e.g. from a pasted link) but no pin: look it up.
+    if (canEditFest && editRaveLastLocation.location && editRaveLastLocation.lat == null) autoPinLocation();
+  }
+
+  // Location typed or link-filled but never picked from the dropdown, so it
+  // has no lat/lng and the rave can't land on the map. Geocode the text; if
+  // that misses, retry without the first part ("Decca Live, Jacksonville, US"
+  // -> "Jacksonville, US"). Bails if the user changed the field meanwhile.
+  async function autoPinLocation() {
+    const inp = document.getElementById('fe-loc');
+    const q = (inp?.value || '').trim();
+    if (!inp || inp.type === 'hidden' || inp.disabled || q.length < 2) return;
+    if (document.getElementById('fe-lat')?.value) return;
+    let hit = await geocodeCity(q);
+    const parts = q.split(',').map(x => x.trim()).filter(Boolean);
+    if (!hit && parts.length > 1) hit = await geocodeCity(parts.slice(1).join(', '));
+    const latInp = document.getElementById('fe-lat');
+    const lngInp = document.getElementById('fe-lng');
+    if (!hit || document.getElementById('fe-loc') !== inp || inp.value.trim() !== q || !latInp || !lngInp || latInp.value) return;
+    latInp.value = hit.lat;
+    lngInp.value = hit.lng;
     addRaveValidate();
   }
 
