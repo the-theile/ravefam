@@ -6124,6 +6124,8 @@
     transform: translateY(100%); transition: transform 0.28s cubic-bezier(.2,.8,.2,1);
   }
   .crew-manifest-overlay.open .modal.crew-manifest-sheet { transform: none; }
+  /* Keyboard up: syncSheetViewport sizes the overlay to the visible area. */
+  .crew-manifest-overlay.vv-kb .modal.crew-manifest-sheet { max-height: calc(100% - 12px); }
   .crew-manifest-sheet::before { content: ''; display: block; width: 40px; height: 4px; border-radius: 2px; background: rgba(var(--white-rgb),0.25); margin: 0 auto 12px; }
   .crew-manifest-sheet-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
   .crew-manifest-sheet-head .modal-title { margin: 0; }
@@ -11783,7 +11785,7 @@
 
   // App version shown in Settings — bump on every meaningful change and
   // keep in sync with the "version" field in package.json.
-  const APP_VERSION = '2.67.1';
+  const APP_VERSION = '2.67.2';
 
   // ===== SUPABASE INIT =====
   const SUPA_URL  = 'https://tvpgopciioqbqmjjjigh.supabase.co';
@@ -27838,6 +27840,16 @@
     const opening = el.style.display === 'none';
     document.querySelectorAll('.kebab-menu').forEach(m => { if (m !== el) m.style.display = 'none'; });
     el.style.display = opening ? '' : 'none';
+    // Keep the menu on screen: a left-anchored menu off a ⋯ that sits at the
+    // right edge of a wide bubble (GIF, photo) ran past the viewport on phones.
+    el.style.transform = '';
+    if (opening) {
+      const r = el.getBoundingClientRect(), vw = document.documentElement.clientWidth, pad = 8;
+      let dx = 0;
+      if (r.right > vw - pad) dx = (vw - pad) - r.right;
+      if (r.left + dx < pad) dx = pad - r.left;
+      if (dx) el.style.transform = `translateX(${Math.round(dx)}px)`;
+    }
     // Re-sync every kebab trigger, not just this one — the loop above may have
     // closed another menu whose button still claims to be expanded.
     document.querySelectorAll('[aria-haspopup="menu"][aria-controls]').forEach(btn => {
@@ -38973,6 +38985,27 @@
 
   function addRaveMyCrews() {
     return crews.filter(c => !String(c.id).startsWith('temp_') && crewSquad(c).some(p => p.isYou));
+  }
+
+  // Bottom sheets sit at the bottom of the layout viewport, which iOS leaves
+  // full-height when the keyboard opens: the sheet ended up behind the
+  // keyboard, and when its content shrank (no search matches) it dropped out
+  // of sight. Same fix as syncHuddleViewport: while the keyboard is up, size
+  // the overlays to the visual viewport so the sheet rides on the keyboard.
+  function syncSheetViewport() {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const kb = window.innerHeight - vv.height > 120;
+    document.querySelectorAll('.crew-manifest-overlay').forEach(o => {
+      o.classList.toggle('vv-kb', kb);
+      o.style.top = kb ? vv.offsetTop + 'px' : '';
+      o.style.bottom = kb ? 'auto' : '';
+      o.style.height = kb ? vv.height + 'px' : '';
+    });
+  }
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', syncSheetViewport);
+    window.visualViewport.addEventListener('scroll', syncSheetViewport);
   }
 
   function openAddRaveSheet(ctx = {}) {
