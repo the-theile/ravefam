@@ -11786,7 +11786,7 @@
 
   // App version shown in Settings — bump on every meaningful change and
   // keep in sync with the "version" field in package.json.
-  const APP_VERSION = '2.67.5';
+  const APP_VERSION = '2.68.0';
 
   // ===== SUPABASE INIT =====
   const SUPA_URL  = 'https://tvpgopciioqbqmjjjigh.supabase.co';
@@ -22289,9 +22289,10 @@
         ${modGuideBullet(`<b>Edit:</b> the creator, or a moderator.`)}
         ${modGuideBullet(`<b>Delete:</b> creator or moderator — but only if nobody else has RSVPed. It's a soft-delete (sets deleted_at/deleted_by/delete_reason), never hard-deleted.`)}
         ${modGuideBullet(`<b>Archive:</b> creator or moderator, no RSVP restriction. This is a separate, non-destructive system from delete/restore (its own archived_at/archived_by fields) and the creator can self-service unarchive later — don't treat it as "delete-lite."`)}
+        ${modGuideBullet(`<b>Lineup:</b> anyone RSVPed to a rave can add/remove its lineup artists; moderators can on every rave, RSVP or not. Sightings, picks and Top Sets stay personal to the RSVPed raver.`)}
       </div>
       ${modGuideCallout('⚠️', 'Gotcha', `Even the creator or a mod can't delete a festival once someone else has RSVPed. The generic block message ("🔒 Only the creator or a moderator can delete this rave") is really guarding two different things — ownership AND the RSVP rule — so a creator/mod can still get blocked. Point people to Archive instead; it has no RSVP restriction.`)}
-      ${modGuideCallout('📌', 'No lineup permission exists', `There's no per-festival artist lineup feature to gate. The "🔭 Lineup Explorer" is a static external link, not editable in-app. The attendee/RSVP list is governed by each raver's own privacy toggles, not a lineup permission. A raver's favorite artists are a personal profile field, editable by crew members with edit rights — unrelated to any festival lineup.`)}
+      ${modGuideCallout('📌', 'Lineup Explorer is separate', `The "🔭 Lineup Explorer" is a static external link, not editable in-app. The attendee/RSVP list is governed by each raver's own privacy toggles, not a lineup permission. A raver's favorite artists are a personal profile field, editable by crew members with edit rights — unrelated to any festival lineup.`)}
     ` },
     { id: 'crews', icon: '🎪', title: 'Crew Permissions', body: `
       <div class="v-stack">
@@ -38045,6 +38046,12 @@
     return festivalGoers(festId).some(g => g.isYou);
   }
 
+  // Adding/removing lineup artists: RSVPed ravers, plus moderators on any rave.
+  // Personal stuff (sightings, picks, top sets) stays on canEditFestLineup.
+  function canManageFestLineup(festId) {
+    return canEditFestLineup(festId) || isModerator();
+  }
+
   async function dbAddLineupArtist(festId, artistId) {
     // A brand-new rave keeps its temp_ client id until dbSaveFestival resolves;
     // reopening its editor in that window would otherwise send a non-UUID
@@ -38142,6 +38149,7 @@
     const f = getFestival(festId);
     if (!f) { box.innerHTML = ''; return; }
     const canEdit = canEditFestLineup(festId);
+    const canManage = canManageFestLineup(festId);
     const rows = lineupArtistsFor(festId);
     const achieved = isFestAchieved(f);
     const mySightings = achieved ? myLineupSightingIds(festId) : new Set();
@@ -38158,15 +38166,15 @@
       const planBtn = !achieved && canEdit
         ? `<button type="button" class="lineup-plan-btn${planned ? ' planned' : ''}" aria-pressed="${planned}" title="${planned ? "Planning to catch them — tap to unmark" : 'Tap if you plan to catch their set'}" aria-label="${planned ? 'Remove from my picks' : 'Add to my picks'}" onclick="dbToggleArtistPlan('${escJsAttr(festId)}','${escJsAttr(a.artist_id)}')">${planned ? PICK_ICON_ON : PICK_ICON_OFF}</button>`
         : '';
-      const removeBtn = canEdit
+      const removeBtn = canManage
         ? `<button type="button" class="tag-remove-btn" title="Remove ${escHtml(artist.name)}" aria-label="Remove ${escHtml(artist.name)}" onclick="lineupRemoveArtist('${escJsAttr(festId)}','${escJsAttr(a.artist_id)}')">&nbsp;✕</button>`
         : '';
       const hl = a.is_headliner ? ' 🌟' : '';
       return `<span class="fav-chip" style="--chip-col:${artistColor(artist.name)};">${escHtml(artist.name)}${hl}${seenBtn}${planBtn}${removeBtn}</span>`;
     }).join('');
-    const chipsOrEmpty = chipHtml || `<span class="fest-empty" style="font-size:0.78rem;">No lineup tagged yet${canEdit ? '. Who played?' : ''}</span>`;
+    const chipsOrEmpty = chipHtml || `<span class="fest-empty" style="font-size:0.78rem;">No lineup tagged yet${canManage ? '. Who played?' : ''}</span>`;
 
-    const addHtml = canEdit ? `
+    const addHtml = canManage ? `
       <div class="fest-search-wrap" style="margin-top:8px;">
         <input class="form-input" id="lu-artist-search-input" aria-label="Add an artist to the lineup" placeholder="🔍 Add an artist to the lineup…" autocomplete="off"
           oninput="lineupArtistSearchInput('${escJsAttr(festId)}', this.value)" onfocus="lineupArtistSearchInput('${escJsAttr(festId)}', this.value)"
@@ -38178,7 +38186,7 @@
       ? `<div class="fest-empty" style="font-size:0.72rem;margin-top:6px;">👁️ Tap an artist to mark whether you personally caught their set</div>`
       : (!achieved && canEdit && rows.length
         ? `<div class="fest-empty" style="font-size:0.72rem;margin-top:6px;">📋 Tap an artist to mark who you're planning to see</div>`
-        : (!canEdit && rows.length === 0 ? `<div class="fest-empty" style="font-size:0.72rem;margin-top:6px;">RSVP to this rave to tag its lineup</div>` : ''));
+        : (!canManage && rows.length === 0 ? `<div class="fest-empty" style="font-size:0.72rem;margin-top:6px;">RSVP to this rave to tag its lineup</div>` : ''));
 
     box.innerHTML = `${postfestCardHTML(festId)}${topSetsCardHTML(festId)}${crewTopSetsHTML(festId)}<div class="fav-chip-row" id="lineup-chip-wrap">${chipsOrEmpty}</div>${addHtml}${sightingHint}`;
     const countEl = document.getElementById('rf-lineup-count');
