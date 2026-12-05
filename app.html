@@ -9331,6 +9331,9 @@
   .wr-bar-b { border-radius: 6px 6px 2px 2px; background: rgba(var(--white-rgb),0.18); }
   .wr-bar-m { font-size: 12px; font-weight: 600; margin-top: 8px; color: rgba(var(--white-rgb),0.7); }
   .wr-pill { display: inline-flex; align-self: flex-start; margin-top: 12px; padding: 8px 14px; border-radius: 999px; background: var(--wr-accent); color: var(--bg); font-weight: 800; font-size: 14px; }
+  .wr-lbl { margin-top: 22px; font-size: 12px; font-weight: 800; letter-spacing: 0.14em; text-transform: uppercase; color: rgba(var(--white-rgb),0.6); }
+  .wr-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .wr-chip { padding: 8px 14px; border-radius: 999px; border: 1px solid var(--wr-accent); font-size: 15px; font-weight: 700; }
   .wr-row { display: flex; justify-content: space-between; align-items: center; padding: 11px 0; border-top: 1px solid rgba(var(--white-rgb),0.14); font-size: 16px; font-weight: 600; }
   .wr-row span:last-child { font-size: 14px; font-weight: 400; color: rgba(var(--white-rgb),0.75); }
   .wr-dna { display: flex; height: 52px; border-radius: 14px; overflow: hidden; margin-top: 24px; }
@@ -48641,6 +48644,7 @@
     crews.filter(c => (c.squadIds || []).some(id => String(id) === String(you.id)))
       .forEach(c => (c.squadIds || []).forEach(id => { if (String(id) !== String(you.id)) crewmateIds.add(String(id)); }));
     const peak = Math.max(...months);
+    const allTags = [...(you.vibeTags || []), ...(you.customVibeTags || [])];
     return {
       year, you, fests,
       days: fests.reduce((s, f) => s + attendedDayCount(you, f), 0),
@@ -48649,16 +48653,20 @@
       months, peak, peakMonths: peak ? months.map((n, m) => n === peak ? m : -1).filter(m => m >= 0) : [],
       seen, genreCounts, genreTotal, sound: wrSoundLabel(genreCounts),
       travel: travel && travel.counted ? travel : null, longest,
-      twins, crewmates: crewmateIds.size, plur: null
+      twins, crewmates: crewmateIds.size, plur: null,
+      profileGenres: (you.genres || []).slice(0, 6), profileTags: allTags.slice(0, 6),
+      personality: getPersonalityLabel(you.genres || [], allTags)
     };
   }
 
   function wrSlideList(d) {
     const s = ['intro', 'raves'];
-    if (!d.fests.length) return s;
+    const hasVibe = d.profileGenres.length || d.profileTags.length;
+    if (!d.fests.length) { if (hasVibe) s.push('vibe'); return s; }
     if (d.fests.length >= 2) s.push('rhythm');
     if (d.seen.length) s.push('artists');
     if (d.genreTotal >= 3 && d.sound) s.push('sound');
+    if (hasVibe) s.push('vibe');
     if (d.travel && d.travel.total >= 1) s.push('miles');
     if (d.twins.length) s.push('twins');
     if (d.plur && d.plur.total > 0) s.push('plur');
@@ -48666,7 +48674,7 @@
     return s;
   }
 
-  const WR_ACCENT = { intro: '#FF2D78', raves: '#00F5FF', rhythm: '#FFE600', artists: '#39FF14', sound: '#BF00FF', miles: '#FF6B35', twins: '#FF2D78', plur: '#00F5FF', share: '#FF2D78' };
+  const WR_ACCENT = { intro: '#FF2D78', raves: '#00F5FF', rhythm: '#FFE600', artists: '#39FF14', sound: '#BF00FF', vibe: '#00F5FF', miles: '#FF6B35', twins: '#FF2D78', plur: '#00F5FF', share: '#FF2D78' };
   const wrNum = n => Math.round(n).toLocaleString();
 
   function wrSlideHTML(kind, d) {
@@ -48735,6 +48743,15 @@
         <p class="wr-p">Built from the artists you actually caught, not what your profile says.</p>
         <div class="wr-dna">${rows.map(r => `<div style="width:${r.pct.toFixed(1)}%;background:${r.color};"></div>`).join('')}</div>
         <div style="margin-top:14px;">${rows.map(r => `<div class="wr-leg"><i style="background:${r.color};"></i><span>${escHtml(r.label)}</span><b>${Math.round(r.pct)}%</b></div>`).join('')}</div>`;
+    }
+    if (kind === 'vibe') {
+      const p = d.personality;
+      return `
+        <div class="wr-eye acc">Your vibe</div>
+        <div class="wr-h">${p.emoji} ${escHtml(p.label)}</div>
+        ${p.sub ? `<p class="wr-p">${escHtml(p.sub)}.</p>` : ''}
+        ${d.profileGenres.length ? `<div class="wr-lbl">Genres</div><div class="wr-chips">${d.profileGenres.map(g => `<span class="wr-chip">${escHtml(g)}</span>`).join('')}</div>` : ''}
+        ${d.profileTags.length ? `<div class="wr-lbl">Your Vibes</div><div class="wr-chips">${d.profileTags.map(t => { const v = getPreset(t); return `<span class="wr-chip">${escHtml(v ? `${v.icon} ${v.label}` : t)}</span>`; }).join('')}</div>` : ''}`;
     }
     if (kind === 'miles') {
       const rt = d.travel.total * 2;
