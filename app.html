@@ -9258,127 +9258,108 @@
   }
   .stats-empty-sub { font-size: 0.82rem; color: var(--muted); line-height: 1.6; }
 
-  /* ===== Rave Wrapped Modal ===== */
+  /* ===== Rave Wrapped — story viewer (Laser Show) =====
+     Full-screen, tap-through year in review (openWrapped). One accent per
+     slide via --wr-accent; lasers fan up from the bottom edge. The share
+     poster is drawn at a fixed 360×640 so html2canvas can export it at 3x
+     as a 1080×1920 story image (wrPosterHTML / shareWrapped). */
   #wrapped-overlay {
     display: none;
     position: fixed;
     inset: 0;
     z-index: 600;
-    background: rgba(var(--black-rgb),0.88);
+    background: var(--black);
     align-items: center;
     justify-content: center;
-    padding: 20px;
-    overflow-y: auto;
   }
   #wrapped-overlay.open { display: flex; }
-  #wrapped-card {
-    width: 100%;
-    max-width: 380px;
-    border-radius: 24px;
-    padding: 32px 26px 26px;
-    background: linear-gradient(160deg,var(--surface),#12002a,#080018);
-    border: 1px solid rgba(var(--neon-pink-rgb),0.28);
-    box-shadow: 0 0 80px rgba(var(--neon-pink-rgb),0.18), 0 0 40px rgba(var(--neon-purple-rgb),0.12);
-    position: relative;
-    overflow: hidden;
-    margin: auto;
-  }
-  #wrapped-card::before {
-    content: '';
-    position: absolute;
-    top: -40%; left: -20%;
-    width: 140%; height: 80%;
-    background: radial-gradient(ellipse,rgba(var(--neon-pink-rgb),0.13),transparent 70%);
-    pointer-events: none;
-  }
-  #wrapped-card::after {
-    content: '';
-    position: absolute;
-    bottom: -30%; right: -20%;
-    width: 100%; height: 60%;
-    background: radial-gradient(ellipse,rgba(var(--neon-purple-rgb),0.12),transparent 70%);
-    pointer-events: none;
-  }
-  .wrapped-year {
+  #wrapped-card { width: 100%; height: 100%; max-width: 460px; position: relative; }
+  .wr-story {
+    --wr-accent: var(--neon-pink);
+    position: absolute; inset: 0; overflow: hidden;
+    background: var(--bg); color: var(--white);
     font-family: 'Outfit', sans-serif;
-    font-weight: 800;
-    font-size: 0.65rem;
-    color: rgba(var(--white-rgb),0.4);
-    letter-spacing: 3px;
-    text-transform: uppercase;
-    margin-bottom: 4px;
-    position: relative;
+    padding: calc(env(safe-area-inset-top, 0px) + 74px) 26px calc(env(safe-area-inset-bottom, 0px) + 56px);
+    box-sizing: border-box; display: flex; flex-direction: column;
+    user-select: none; -webkit-user-select: none; touch-action: manipulation;
   }
-  .wrapped-headline {
-    font-family: 'Urbanist', sans-serif;
-    font-weight: 900;
-    font-size: 2rem;
-    line-height: 1.05;
-    color: var(--white);
-    margin-bottom: 22px;
-    position: relative;
+  @media (min-width: 461px) { #wrapped-card { height: min(100%, 880px); } .wr-story { border-radius: 28px; } }
+  .wr-lasers { position: absolute; inset: 0; pointer-events: none; }
+  .wr-beam {
+    position: absolute; left: 50%; bottom: -40px; width: 2px; height: 130%;
+    transform-origin: 50% 100%; opacity: 0.26;
+    background: linear-gradient(to top, var(--wr-accent), transparent 72%);
+    animation: wrSweep 7s ease-in-out infinite alternate;
   }
-  .wrapped-headline span { color: var(--neon-pink); }
-  .wrapped-stats-grid {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 10px;
-    margin-bottom: 16px;
-    position: relative;
+  .wr-glow {
+    position: absolute; left: 50%; bottom: -150px; width: 300px; height: 240px; margin-left: -150px;
+    border-radius: 50%; background: var(--wr-accent); opacity: 0.22; filter: blur(60px);
   }
-  .wrapped-stat-block {
-    background: rgba(var(--white-rgb),0.05);
-    border: 1px solid rgba(var(--white-rgb),0.07);
-    border-radius: 12px;
-    padding: 12px 10px;
-  }
-  .wrapped-stat-num {
-    font-family: 'Urbanist', sans-serif;
-    font-weight: 900;
-    font-size: 1.9rem;
-    color: var(--neon-pink);
-    line-height: 1;
-  }
-  .wrapped-stat-label {
-    font-size: 0.62rem;
-    color: rgba(var(--white-rgb),0.38);
-    font-family: 'Outfit', sans-serif;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.4px;
-    margin-top: 3px;
-  }
-  .wrapped-personality-block {
-    background: rgba(var(--neon-pink-rgb),0.08);
-    border: 1px solid rgba(var(--neon-pink-rgb),0.18);
-    border-radius: 12px;
-    padding: 12px;
-    margin-bottom: 14px;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    position: relative;
-  }
-  .wrapped-personality-emoji { font-size: 1.8rem; }
-  .wrapped-personality-label {
-    font-family: 'Fraunces', sans-serif;
-    font-weight: 800;
-    font-size: 1rem;
-    color: var(--white);
-    line-height: 1.2;
-  }
-  .wrapped-personality-sub { font-size: 0.65rem; color: rgba(var(--white-rgb),0.4); }
-  .wrapped-footer {
-    text-align: center;
-    font-family: 'Outfit', sans-serif;
-    font-weight: 600;
-    font-size: 0.6rem;
-    color: rgba(var(--white-rgb),0.25);
-    letter-spacing: 1px;
-    text-transform: uppercase;
-    position: relative;
-    margin-bottom: 16px;
-  }
+  @keyframes wrSweep { from { rotate: -4deg; } to { rotate: 4deg; } }
+  .wr-progress { position: absolute; top: calc(env(safe-area-inset-top, 0px) + 12px); left: 14px; right: 14px; display: flex; gap: 4px; z-index: 4; }
+  .wr-seg { flex: 1; height: 3px; border-radius: 2px; background: rgba(var(--white-rgb),0.22); overflow: hidden; }
+  .wr-seg.done { background: var(--white); }
+  .wr-seg-fill { height: 100%; width: 0; background: var(--wr-accent); }
+  .wr-seg.now .wr-seg-fill { animation: wrFill var(--wr-dur, 7s) linear forwards; }
+  .wr-story.paused .wr-seg-fill { animation-play-state: paused; }
+  @keyframes wrFill { to { width: 100%; } }
+  .wr-top { position: absolute; top: calc(env(safe-area-inset-top, 0px) + 22px); left: 18px; right: 6px; display: flex; align-items: center; justify-content: space-between; z-index: 4; }
+  .wr-mark { font-family: 'Urbanist', sans-serif; font-weight: 800; font-size: 12px; letter-spacing: 3px; }
+  .wr-mark b { color: var(--wr-accent); font-weight: 800; }
+  .wr-close { width: 44px; height: 44px; border: 0; background: transparent; color: var(--white); font-size: 20px; cursor: pointer; }
+  .wr-tap { position: absolute; top: 84px; bottom: 70px; border: 0; background: transparent; z-index: 2; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  .wr-tap-prev { left: 0; width: 30%; }
+  .wr-tap-next { right: 0; width: 70%; }
+  .wr-tap:focus-visible { outline: 2px solid var(--wr-accent); outline-offset: -6px; }
+  .wr-foot { position: absolute; left: 0; right: 0; bottom: calc(env(safe-area-inset-bottom, 0px) + 22px); text-align: center; font-size: 11px; letter-spacing: 2px; color: rgba(var(--white-rgb),0.55); z-index: 1; }
+  .wr-slide { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; animation: wrIn 0.45s ease-out; }
+  @keyframes wrIn { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+  .wr-eye { font-size: 13px; font-weight: 800; letter-spacing: 3px; text-transform: uppercase; color: rgba(var(--white-rgb),0.75); }
+  .wr-eye.acc, .wr-acc { color: var(--wr-accent); }
+  .wr-h { font-family: 'Urbanist', sans-serif; font-weight: 900; line-height: 0.98; letter-spacing: -1.5px; margin: 10px 0 0; font-size: clamp(40px, 12vw, 54px); }
+  .wr-mega { font-family: 'Urbanist', sans-serif; font-weight: 900; line-height: 0.85; letter-spacing: -0.05em; color: var(--wr-accent); }
+  .wr-p { margin: 14px 0 0; font-size: 17px; line-height: 1.45; color: rgba(var(--white-rgb),0.85); }
+  .wr-p b { color: var(--white); }
+  .wr-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 30px; }
+  .wr-tiles.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .wr-tile { border: 1px solid rgba(var(--white-rgb),0.18); border-radius: 16px; padding: 14px 12px; }
+  .wr-tile-n { font-family: 'Urbanist', sans-serif; font-weight: 900; font-size: 32px; }
+  .wr-tile-l { font-size: 12px; color: rgba(var(--white-rgb),0.72); margin-top: 2px; }
+  .wr-bars { display: flex; gap: 6px; align-items: flex-end; height: 300px; margin-top: 26px; }
+  .wr-bar { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; text-align: center; }
+  .wr-bar-n { font-family: 'Urbanist', sans-serif; font-weight: 900; font-size: 14px; margin-bottom: 6px; }
+  .wr-bar-b { border-radius: 6px 6px 2px 2px; background: rgba(var(--white-rgb),0.18); }
+  .wr-bar-m { font-size: 12px; font-weight: 600; margin-top: 8px; color: rgba(var(--white-rgb),0.7); }
+  .wr-pill { display: inline-flex; align-self: flex-start; margin-top: 12px; padding: 8px 14px; border-radius: 999px; background: var(--wr-accent); color: var(--bg); font-weight: 800; font-size: 14px; }
+  .wr-lbl { margin-top: 22px; font-size: 12px; font-weight: 800; letter-spacing: 0.14em; text-transform: uppercase; color: rgba(var(--white-rgb),0.6); }
+  .wr-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .wr-chip { padding: 8px 14px; border-radius: 999px; border: 1px solid var(--wr-accent); font-size: 15px; font-weight: 700; }
+  .wr-row { display: flex; justify-content: space-between; align-items: center; padding: 11px 0; border-top: 1px solid rgba(var(--white-rgb),0.14); font-size: 16px; font-weight: 600; }
+  .wr-row span:last-child { font-size: 14px; font-weight: 400; color: rgba(var(--white-rgb),0.75); }
+  .wr-dna { display: flex; height: 52px; border-radius: 14px; overflow: hidden; margin-top: 24px; }
+  .wr-leg { display: flex; align-items: center; gap: 10px; padding: 7px 0; font-size: 16px; font-weight: 600; }
+  .wr-leg i { width: 12px; height: 12px; border-radius: 3px; flex: none; }
+  .wr-leg span { flex: 1; }
+  .wr-leg b { font-family: 'Urbanist', sans-serif; font-weight: 900; font-size: 19px; }
+  .wr-card { margin-top: 24px; padding: 16px; border-radius: 16px; background: rgba(var(--white-rgb),0.07); border: 1px solid rgba(var(--white-rgb),0.14); }
+  .wr-avs { display: flex; margin-top: 22px; }
+  .wr-av { width: 104px; height: 104px; border-radius: 50%; border: 4px solid var(--bg); display: flex; align-items: center; justify-content: center; overflow: hidden; font-family: 'Urbanist', sans-serif; font-weight: 900; font-size: 44px; color: var(--bg); }
+  .wr-av + .wr-av { margin-left: -24px; }
+  .wr-av img { width: 100%; height: 100%; object-fit: cover; }
+  .wr-plur { padding: 8px 0; }
+  .wr-plur-top { display: flex; justify-content: space-between; font-size: 15px; font-weight: 600; }
+  .wr-plur-track { margin-top: 8px; height: 12px; border-radius: 6px; background: rgba(var(--white-rgb),0.12); overflow: hidden; }
+  .wr-plur-track div { height: 100%; border-radius: 6px; }
+  .wr-cta { margin-top: auto; display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 600; }
+  .wr-cta span { width: 44px; height: 44px; border-radius: 50%; background: var(--wr-accent); color: var(--bg); display: inline-flex; align-items: center; justify-content: center; }
+  .wr-poster-fit { flex: 1; min-height: 0; display: flex; justify-content: center; align-items: flex-start; margin-top: -10px; }
+  .wr-poster-scale { transform-origin: top center; }
+  .wr-share-actions { position: relative; z-index: 3; display: flex; flex-direction: column; gap: 10px; margin-top: 12px; margin-bottom: -26px; }
+  .wr-btn { height: 50px; border-radius: 25px; border: 1px solid rgba(var(--white-rgb),0.3); background: transparent; color: var(--white); font-family: 'Outfit', sans-serif; font-weight: 700; font-size: 15px; cursor: pointer; }
+  .wr-btn.primary { border: 0; background: var(--wr-accent); color: var(--bg); font-weight: 800; font-size: 16px; }
+  .wr-btn:disabled { opacity: 0.7; cursor: default; }
+  .wr-poster-export { position: fixed; left: -10000px; top: 0; }
+  @media (prefers-reduced-motion: reduce) { .wr-beam, .wr-slide { animation: none; } }
   .wrapped-actions {
     display: flex;
     gap: 8px;
@@ -9515,13 +9496,6 @@
     text-align: center; font-family: 'Outfit', sans-serif; font-weight: 600; font-size: 0.6rem;
     color: rgba(var(--white-rgb),0.25); letter-spacing: 1px; text-transform: uppercase;
     position: relative; margin-bottom: 16px;
-  }
-
-  /* Section labels (Genres / Your Vibes) on the Rave Wrapped card. */
-  .wrapped-label {
-    font-size: 0.67rem; color: rgba(var(--white-rgb),0.4); font-family: 'Outfit', sans-serif;
-    font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px;
-    margin: 12px 0 4px; position: relative;
   }
 
   /* ===== CREW SHARE CARD (Rave Pass / Laminate) ===== */
@@ -10013,7 +9987,7 @@
   #update-banner { padding-top: calc(9px + env(safe-area-inset-top, 0px)); }
   .scanner-header { padding-top: calc(20px + env(safe-area-inset-top, 0px)); }
   .modal-overlay, .spt-modal, .photo-lightbox,
-  #wrapped-overlay, #radar-share-overlay, #crew-share-overlay, #rave-share-overlay {
+  #radar-share-overlay, #crew-share-overlay, #rave-share-overlay {
     padding-top: max(20px, calc(env(safe-area-inset-top, 0px) + 12px));
     padding-bottom: max(20px, calc(env(safe-area-inset-bottom, 0px) + 12px));
   }
@@ -11809,7 +11783,7 @@
 
   // App version shown in Settings — bump on every meaningful change and
   // keep in sync with the "version" field in package.json.
-  const APP_VERSION = '2.66.3';
+  const APP_VERSION = '2.67.0';
 
   // ===== SUPABASE INIT =====
   const SUPA_URL  = 'https://tvpgopciioqbqmjjjigh.supabase.co';
@@ -48603,119 +48577,453 @@
       </div>`;
   }
 
-  function openWrapped() {
+  // ===== Rave Wrapped — story-style year in review (Laser Show) =====
+  // Tap right / left (or the arrow keys) to move through the slides. Each slide
+  // holds for WRAPPED_SLIDE_MS and then advances; holding a finger down pauses it.
+  // Every stat is scoped to this calendar year's achieved raves (the old single
+  // card counted lifetime raves under a "<year>" label). Slides whose data isn't
+  // there are skipped rather than shown empty: no sightings → no Artists / Sound
+  // slides, no saved location → no Miles slide, no shared raves → no Twins slide.
+  const WRAPPED_SLIDE_MS = 7000;
+  const WR_MONTHS = ['J','F','M','A','M','J','J','A','S','O','N','D'];
+  const WR_MONTH_NAMES = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+  // artists.genres tags → a family, for the "X with a Y heart" sound label.
+  const WR_GENRE_FAMILY = {
+    dubstep: 'bass', riddim: 'bass', bass: 'bass', trap: 'bass', tearout: 'bass', halftime: 'bass', dnb: 'bass', glitch: 'bass', future: 'bass', experimental: 'bass',
+    house: 'house', techhouse: 'house', basshouse: 'house', deephouse: 'house', discohouse: 'house', progressive: 'house', electro: 'house', bigroom: 'house', latin: 'house', pop: 'house',
+    melodic: 'melodic', indie: 'melodic', chill: 'melodic',
+    techno: 'techno', minimal: 'techno',
+    trance: 'trance', psytrance: 'trance',
+    hardstyle: 'hard', rawstyle: 'hard', hardcore: 'hard',
+    jam: 'groove', funk: 'groove', world: 'groove', hiphop: 'groove'
+  };
+  const WR_FAMILY_WORDS = {
+    bass: ['Bass-head', 'bass heart'], house: ['House head', 'house heart'], melodic: ['Melodic soul', 'melodic heart'],
+    techno: ['Techno head', 'techno heart'], trance: ['Trance fam', 'trance heart'], hard: ['Hard-dance warrior', 'hard-dance heart'],
+    groove: ['Groove chaser', 'groove heart']
+  };
+  let _wr = null; // { d, slides, i, timer, slideStart, remaining, pressAt, suppressClick }
+
+  function wrFirstName(name) {
+    const w = String(name || '').trim().split(/\s+/)[0] || '';
+    return w === w.toUpperCase() ? w.charAt(0) + w.slice(1).toLowerCase() : w;
+  }
+
+  function wrSoundLabel(genreCounts) {
+    const fam = {};
+    Object.entries(genreCounts).forEach(([g, n]) => { const f = WR_GENRE_FAMILY[g]; if (f) fam[f] = (fam[f] || 0) + n; });
+    const ranked = Object.entries(fam).sort((a, b) => b[1] - a[1]);
+    if (!ranked.length) return null;
+    const total = ranked.reduce((s, [, n]) => s + n, 0);
+    const [top, second] = ranked;
+    const noun = WR_FAMILY_WORDS[top[0]][0];
+    if (second && second[1] / total >= 0.15) return `${noun} with a ${WR_FAMILY_WORDS[second[0]][1]}`;
+    return `Pure ${noun.toLowerCase()}`;
+  }
+
+  // Everything the slides need, computed once per opening. `plur` is filled in by
+  // openWrapped after the point_events read (it's the only async piece).
+  function wrappedData(you, year) {
+    const bounds = statsRangeBounds(String(year));
+    const fests = myAchievedFests().filter(f => festInBounds(f, bounds)).sort((a, b) => festDate(a) - festDate(b));
+    const ids = new Set(fests.map(f => String(f.id)));
+    const months = Array(12).fill(0);
+    fests.forEach(f => { const d = festDate(f); if (d) months[d.getMonth()]++; });
+    const seen = myArtistsSeen(fests);
+    const genreCounts = {};
+    seen.forEach(({ artist, count }) => (artist.genres || []).forEach(g => { genreCounts[g] = (genreCounts[g] || 0) + count; }));
+    const genreTotal = Object.values(genreCounts).reduce((s, n) => s + n, 0);
+    const userLoc = loadUserGeo();
+    const travel = userLoc ? myTravelDistance(fests) : null;
+    let longest = null;
+    if (userLoc) fests.forEach(f => { const mi = festivalDistance(f, userLoc); if (mi != null && (!longest || mi > longest.mi)) longest = { f, mi }; });
+    const others = squad.filter(r => !r.isYou && !String(r.id).startsWith('temp_'));
+    const shared = others.map(r => ({ r, n: (r.festIds || []).filter(id => ids.has(String(id))).length })).filter(x => x.n >= 2).sort((a, b) => b.n - a.n);
+    const twins = shared.length ? shared.filter(x => x.n === shared[0].n).slice(0, 2) : [];
+    const crewmateIds = new Set();
+    crews.filter(c => (c.squadIds || []).some(id => String(id) === String(you.id)))
+      .forEach(c => (c.squadIds || []).forEach(id => { if (String(id) !== String(you.id)) crewmateIds.add(String(id)); }));
+    const peak = Math.max(...months);
+    const allTags = [...(you.vibeTags || []), ...(you.customVibeTags || [])];
+    return {
+      year, you, fests,
+      days: fests.reduce((s, f) => s + attendedDayCount(you, f), 0),
+      cities: [...new Set(fests.map(f => f.location).filter(Boolean).map(l => l.split(',')[0].trim()))],
+      multiDay: fests.filter(f => (f.days || 1) > 1).length,
+      months, peak, peakMonths: peak ? months.map((n, m) => n === peak ? m : -1).filter(m => m >= 0) : [],
+      seen, genreCounts, genreTotal, sound: wrSoundLabel(genreCounts),
+      travel: travel && travel.counted ? travel : null, longest,
+      twins, crewmates: crewmateIds.size, plur: null,
+      profileGenres: (you.genres || []).slice(0, 6), profileTags: allTags.slice(0, 6),
+      personality: getPersonalityLabel(you.genres || [], allTags)
+    };
+  }
+
+  function wrSlideList(d) {
+    const s = ['intro', 'raves'];
+    const hasVibe = d.profileGenres.length || d.profileTags.length;
+    if (!d.fests.length) { if (hasVibe) s.push('vibe'); return s; }
+    if (d.fests.length >= 2) s.push('rhythm');
+    if (d.seen.length) s.push('artists');
+    if (d.genreTotal >= 3 && d.sound) s.push('sound');
+    if (hasVibe) s.push('vibe');
+    if (d.travel && d.travel.total >= 1) s.push('miles');
+    if (d.twins.length) s.push('twins');
+    if (d.plur && d.plur.total > 0) s.push('plur');
+    s.push('share');
+    return s;
+  }
+
+  const WR_ACCENT = { intro: '#FF2D78', raves: '#00F5FF', rhythm: '#FFE600', artists: '#39FF14', sound: '#BF00FF', vibe: '#00F5FF', miles: '#FF6B35', twins: '#FF2D78', plur: '#00F5FF', share: '#FF2D78' };
+  const wrNum = n => Math.round(n).toLocaleString();
+
+  function wrSlideHTML(kind, d) {
+    const name = wrFirstName(d.you.name) || 'Raver';
+    const top = d.seen[0];
+    if (kind === 'intro') return `
+      <div class="wr-eye acc">${escHtml(name)}, the lights came up.</div>
+      <div class="wr-mega" style="font-size:clamp(120px,40vw,168px);color:transparent;-webkit-text-stroke:2px var(--white);margin-top:8px;">${String(d.year).slice(0, 2)}</div>
+      <div class="wr-mega" style="font-size:clamp(120px,40vw,168px);">${String(d.year).slice(2)}</div>
+      <div class="wr-h" style="font-size:54px;">got loud.</div>
+      <p class="wr-p">Every rave, every set you caught, every mile with your crew. Here's your year, replayed.</p>
+      <div class="wr-cta"><span aria-hidden="true">▶</span>Tap to drop the beat</div>`;
+    if (kind === 'raves') {
+      if (!d.fests.length) return `
+        <div class="wr-eye">This year so far</div>
+        <div class="wr-h">No raves logged in ${d.year} yet.</div>
+        <p class="wr-p">RSVP to the raves you went to and your Wrapped fills itself in.</p>`;
+      const first = d.fests[0];
+      return `
+        <div class="wr-eye">This year you raved</div>
+        <div class="wr-mega" style="font-size:${d.fests.length > 99 ? 170 : 240}px;margin-left:-6px;">${d.fests.length}</div>
+        <div class="wr-h" style="font-size:56px;margin-top:0;">${d.fests.length === 1 ? 'time.' : 'times.'}</div>
+        <div class="wr-tiles">
+          <div class="wr-tile"><div class="wr-tile-n">${d.days}</div><div class="wr-tile-l">days raved</div></div>
+          <div class="wr-tile"><div class="wr-tile-n">${d.cities.length}</div><div class="wr-tile-l">${d.cities.length === 1 ? 'city' : 'cities'}</div></div>
+          <div class="wr-tile"><div class="wr-tile-n">${d.multiDay}</div><div class="wr-tile-l">multi-day fests</div></div>
+        </div>
+        <p class="wr-p">First drop of the year: <b>${escHtml(first.name)}</b>, ${escHtml(WR_MONTH_NAMES[festDate(first).getMonth()])} ${festDate(first).getDate()}.</p>`;
+    }
+    if (kind === 'rhythm') {
+      const max = Math.max(1, d.peak);
+      const bars = d.months.map((n, m) => {
+        const hot = n === d.peak && n > 0;
+        const col = hot ? 'var(--wr-accent)' : n ? 'var(--white)' : '';
+        return `<div class="wr-bar"><div class="wr-bar-n" style="${col ? `color:${col};` : ''}">${n || ''}</div><div class="wr-bar-b" style="height:${8 + Math.round(n / max * 230)}px;${col ? `background:${col};` : ''}"></div><div class="wr-bar-m">${WR_MONTHS[m]}</div></div>`;
+      }).join('');
+      const peakNames = d.peakMonths.map(m => WR_MONTH_NAMES[m]);
+      const summer = d.months[5] + d.months[6] + d.months[7] > 0 && d.peakMonths.some(m => m >= 5 && m <= 8);
+      const head = summer ? "You didn't take summer off." : `${peakNames[0]} was your month.`;
+      const peakTxt = peakNames.length > 1 ? `${peakNames.slice(0, -1).join(', ')} and ${peakNames.slice(-1)} hit <b>${d.peak} raves each</b>.` : `${peakNames[0]} hit <b>${d.peak} rave${d.peak === 1 ? '' : 's'}</b>.`;
+      return `
+        <div class="wr-eye acc">Your rave rhythm</div>
+        <div class="wr-h">${escHtml(head)}</div>
+        <p class="wr-p">${peakTxt}</p>
+        <div class="wr-bars">${bars}</div>`;
+    }
+    if (kind === 'artists') {
+      const rest = d.seen.slice(1, 5).map((x, k) => `<div class="wr-row"><span><span style="color:rgba(var(--white-rgb),0.55);margin-right:12px;">${k + 2}</span>${escHtml(x.artist.name)}</span><span>${x.count === 1 ? 'once' : `${x.count} times`}</span></div>`).join('');
+      return `
+        <div class="wr-eye">You caught</div>
+        <div style="display:flex;align-items:baseline;gap:12px;"><span class="wr-mega" style="font-size:118px;">${d.seen.length}</span><span class="wr-h" style="font-size:30px;margin:0;line-height:1;">artist${d.seen.length === 1 ? '' : 's'}<br>live</span></div>
+        <div class="wr-eye" style="margin-top:24px;">${top.count > 1 ? 'But one kept pulling you back' : 'First on your list'}</div>
+        <div class="wr-h" style="font-size:clamp(40px,14vw,62px);">${escHtml(top.artist.name.toUpperCase())}</div>
+        ${top.count > 1 ? `<div class="wr-pill">Caught ${top.count} times this year</div>` : ''}
+        <div style="margin-top:22px;">${rest}</div>`;
+    }
+    if (kind === 'sound') {
+      const ranked = Object.entries(d.genreCounts).sort((a, b) => b[1] - a[1]);
+      const shown = ranked.slice(0, 5);
+      const otherN = ranked.slice(5).reduce((s, [, n]) => s + n, 0);
+      const rows = shown.map(([g, n]) => ({ label: titleCaseGenre(g), pct: n / d.genreTotal * 100, color: genreColor(titleCaseGenre(g)) }));
+      if (otherN) rows.push({ label: 'Everything else', pct: otherN / d.genreTotal * 100, color: 'rgba(255,255,255,0.35)' });
+      return `
+        <div class="wr-eye acc">Your sound DNA</div>
+        <div class="wr-h">${escHtml(d.sound)}.</div>
+        <p class="wr-p">Built from the artists you actually caught, not what your profile says.</p>
+        <div class="wr-dna">${rows.map(r => `<div style="width:${r.pct.toFixed(1)}%;background:${r.color};"></div>`).join('')}</div>
+        <div style="margin-top:14px;">${rows.map(r => `<div class="wr-leg"><i style="background:${r.color};"></i><span>${escHtml(r.label)}</span><b>${Math.round(r.pct)}%</b></div>`).join('')}</div>`;
+    }
+    if (kind === 'vibe') {
+      const p = d.personality;
+      return `
+        <div class="wr-eye acc">Your vibe</div>
+        <div class="wr-h">${p.emoji} ${escHtml(p.label)}</div>
+        ${p.sub ? `<p class="wr-p">${escHtml(p.sub)}.</p>` : ''}
+        ${d.profileGenres.length ? `<div class="wr-lbl">Genres</div><div class="wr-chips">${d.profileGenres.map(g => `<span class="wr-chip">${escHtml(g)}</span>`).join('')}</div>` : ''}
+        ${d.profileTags.length ? `<div class="wr-lbl">Your Vibes</div><div class="wr-chips">${d.profileTags.map(t => { const v = getPreset(t); return `<span class="wr-chip">${escHtml(v ? `${v.icon} ${v.label}` : t)}</span>`; }).join('')}</div>` : ''}`;
+    }
+    if (kind === 'miles') {
+      const rt = d.travel.total * 2;
+      const skipped = d.travel.totalFests - d.travel.counted;
+      return `
+        <div class="wr-eye" style="margin-top:110px;">You traveled</div>
+        <div class="wr-mega" style="font-size:${rt >= 100000 ? 80 : 108}px;">${wrNum(rt)}</div>
+        <div class="wr-h" style="font-size:42px;margin-top:4px;">miles to the rave.</div>
+        <p class="wr-p">Round trip from home, that's about <b>${wrNum(rt / 60)} hours</b> on the road at highway speed.${skipped > 0 ? ` (${skipped} rave${skipped === 1 ? '' : 's'} had no location to count.)` : ''}</p>
+        ${d.longest ? `<div class="wr-card"><div style="font-size:12px;letter-spacing:2px;font-weight:800;color:rgba(var(--white-rgb),0.7);">LONGEST HAUL</div><div class="wr-h" style="font-size:24px;margin-top:4px;letter-spacing:-0.5px;">${escHtml(d.longest.f.name)}</div><div style="font-size:14px;color:rgba(var(--white-rgb),0.75);margin-top:4px;">${wrNum(d.longest.mi)} miles each way</div></div>` : ''}`;
+    }
+    if (kind === 'twins') {
+      const cols = ['#FF2D78', '#00F5FF'];
+      const avs = d.twins.map((t, k) => `<div class="wr-av" style="background:${cols[k]};">${t.r.avatarUrl ? `<img src="${escHtml(t.r.avatarUrl)}" alt="">` : escHtml(initials(t.r.name || ''))}</div>`).join('');
+      const names = d.twins.map(t => escHtml(wrFirstName(t.r.name))).join(' &amp; ');
+      const n = d.twins[0].n;
+      return `
+        <div class="wr-eye acc">Your rave twin${d.twins.length > 1 ? 's' : ''}</div>
+        <div class="wr-avs">${avs}</div>
+        <div class="wr-h" style="font-size:44px;margin-top:22px;">${names}</div>
+        <p class="wr-p">${d.twins.length > 1 ? 'Both were' : 'Right there'} at <b>${n} of your ${d.fests.length}</b> raves. That's more than a crew. That's family.</p>
+        <div class="wr-tiles two">
+          <div class="wr-tile"><div class="wr-tile-n">${d.crewmates}</div><div class="wr-tile-l">crewmates</div></div>
+          <div class="wr-tile"><div class="wr-tile-n">${n}</div><div class="wr-tile-l">raves together</div></div>
+        </div>`;
+    }
+    if (kind === 'plur') {
+      const tracks = [['Peace', d.plur.peace, '#00F5FF'], ['Love', d.plur.love, '#FF2D78'], ['Unity', d.plur.unity, '#BF00FF'], ['Respect', d.plur.respect, '#FFE600']];
+      const max = Math.max(1, ...tracks.map(t => t[1]));
+      const lead = tracks.slice().sort((a, b) => b[1] - a[1])[0][0];
+      return `
+        <div class="wr-eye">This year you earned</div>
+        <div class="wr-mega" style="font-size:100px;">${wrNum(d.plur.total)}</div>
+        <div class="wr-h" style="font-size:32px;margin-top:4px;">PLUR points</div>
+        <div class="wr-h" style="margin-top:24px;">You lead with ${lead}.</div>
+        <div style="margin-top:16px;">${tracks.map(([n, v, c]) => `<div class="wr-plur"><div class="wr-plur-top"><span>${n}</span><span>${wrNum(v)}</span></div><div class="wr-plur-track"><div style="width:${Math.max(v / max * 100, v ? 3 : 0).toFixed(0)}%;background:${c};"></div></div></div>`).join('')}</div>`;
+    }
+    if (kind === 'share') return `
+      <div class="wr-poster-fit"><div class="wr-poster-scale">${wrPosterHTML(d)}</div></div>
+      <div class="wr-share-actions">
+        <button class="wr-btn primary" onclick="shareWrapped()">Share to your Story</button>
+        <button class="wr-btn" onclick="shareWrapped(true)">Save image</button>
+      </div>`;
+    return '';
+  }
+
+  // The 9:16 lineup poster: you're the festival, your most-caught artists are the
+  // billing. Fixed 360×640 so the in-story preview and the 1080×1920 export match.
+  function wrPosterHTML(d) {
+    const name = (wrFirstName(d.you.name) || 'Raver').toUpperCase();
+    const bill = d.seen.map(x => escHtml(x.artist.name.toUpperCase()));
+    const beams = [-50, -32, -15, 0, 15, 32, 50].map(a => `<div style="position:absolute;left:179px;top:-30px;width:2px;height:640px;transform-origin:50% 0;transform:rotate(${a}deg);background:linear-gradient(to bottom,#FF2D78,transparent 75%);opacity:0.3;"></div>`).join('');
+    const ranked = Object.entries(d.genreCounts).sort((a, b) => b[1] - a[1]).slice(0, 6);
+    const dna = d.genreTotal ? ranked.map(([g, n]) => `<div style="width:${(n / d.genreTotal * 100).toFixed(1)}%;background:${genreColor(titleCaseGenre(g))};"></div>`).join('') : '';
+    const facts = [`${d.fests.length} RAVE${d.fests.length === 1 ? '' : 'S'}`, `${d.days} DAY${d.days === 1 ? '' : 'S'}`, `${d.cities.length} ${d.cities.length === 1 ? 'CITY' : 'CITIES'}`];
+    if (d.travel) facts.push(`${wrNum(d.travel.total * 2)} MI`);
+    const stat = (n, l) => `<div><div style="font-family:'Urbanist',sans-serif;font-weight:900;font-size:22px;">${n}</div><div style="font-size:10px;letter-spacing:1px;color:rgba(255,255,255,0.7);">${l}</div></div>`;
+    const stats = [d.peak ? stat(WR_MONTH_NAMES[d.peakMonths[0]].slice(0, 3).toUpperCase(), 'PEAK MONTH') : '', d.crewmates ? stat(d.crewmates, 'CREW DEEP') : '', d.plur && d.plur.total ? stat(wrNum(d.plur.total), 'PLUR PTS') : stat(d.seen.length, 'ARTISTS')].filter(Boolean).join('');
+    return `<div class="wr-poster" style="width:360px;height:640px;border-radius:22px;overflow:hidden;background:#07060D;border:1px solid rgba(255,255,255,0.16);position:relative;color:#fff;font-family:'Outfit',sans-serif;">
+      ${beams}
+      <div style="position:relative;height:100%;box-sizing:border-box;padding:28px 22px 20px;display:flex;flex-direction:column;align-items:center;text-align:center;">
+        <div style="font-size:11px;font-weight:800;letter-spacing:4px;color:rgba(255,255,255,0.75);">RAVEFAM PRESENTS</div>
+        <div style="font-family:'Urbanist',sans-serif;font-weight:900;font-size:${name.length > 8 ? 52 : 72}px;line-height:0.9;letter-spacing:-2px;margin-top:8px;color:#FF2D78;">${escHtml(name)}</div>
+        <div style="font-family:'Urbanist',sans-serif;font-weight:900;font-size:20px;letter-spacing:6px;margin-top:6px;">THE ${d.year} RUN</div>
+        <div style="margin-top:14px;font-size:12px;font-weight:800;letter-spacing:2px;color:rgba(255,255,255,0.85);">${facts.join(' · ')}</div>
+        <div style="width:60%;height:1px;background:rgba(255,255,255,0.25);margin:16px 0;"></div>
+        ${bill.length ? `
+          <div style="font-size:11px;font-weight:800;letter-spacing:3px;color:rgba(255,255,255,0.7);">MOST CAUGHT</div>
+          <div style="font-family:'Urbanist',sans-serif;font-weight:900;font-size:${bill[0].length > 12 ? 34 : 50}px;line-height:1;letter-spacing:-1px;margin-top:4px;">${bill[0]}</div>
+          ${bill.length > 1 ? `<div style="font-family:'Urbanist',sans-serif;font-weight:900;font-size:20px;line-height:1.25;margin-top:10px;">${bill.slice(1, 4).join(' · ')}</div>` : ''}
+          ${bill.length > 4 ? `<div style="font-family:'Urbanist',sans-serif;font-weight:800;font-size:14px;line-height:1.3;margin-top:6px;color:rgba(255,255,255,0.85);">${bill.slice(4, 6).join(' · ')}${bill.length > 6 ? ` · +${bill.length - 6} MORE` : ''}</div>` : ''}` : `
+          <div style="font-family:'Urbanist',sans-serif;font-weight:900;font-size:30px;line-height:1.1;">${d.fests.slice(-3).map(f => escHtml(f.name.toUpperCase())).join('<br>')}</div>`}
+        ${dna ? `<div style="width:100%;height:12px;border-radius:6px;overflow:hidden;display:flex;margin-top:22px;">${dna}</div>` : ''}
+        ${d.sound ? `<div style="font-size:12px;font-weight:800;letter-spacing:2px;margin-top:10px;">${escHtml(d.sound.toUpperCase())}</div>` : ''}
+        <div style="width:100%;display:flex;justify-content:space-around;margin-top:auto;">${stats}</div>
+        <div style="margin-top:14px;font-size:11px;letter-spacing:2px;color:rgba(255,255,255,0.6);">MYRAVEFAM.COM</div>
+      </div>
+    </div>`;
+  }
+
+  function wrRender() {
+    if (!_wr) return;
+    const { d, slides, i } = _wr;
+    const kind = slides[i];
+    const segs = slides.map((_, k) => `<div class="wr-seg${k < i ? ' done' : ''}${k === i ? ' now' : ''}"><div class="wr-seg-fill"></div></div>`).join('');
+    const beams = kind === 'share' ? '' : [-64, -48, -32, -16, 0, 16, 32, 48, 64].map((a, k) => `<div class="wr-beam" style="transform:rotate(${a}deg);animation-delay:-${k * 0.7}s;"></div>`).join('') + '<div class="wr-glow"></div>';
+    const card = document.getElementById('wrapped-card');
+    card.innerHTML = `
+      <div class="wr-story" style="--wr-accent:${WR_ACCENT[kind]};--wr-dur:${WRAPPED_SLIDE_MS}ms;" role="dialog" aria-modal="true" aria-label="Rave Wrapped ${d.year}, ${i + 1} of ${slides.length}">
+        <div class="wr-lasers" aria-hidden="true">${beams}</div>
+        <div class="wr-progress" aria-hidden="true">${segs}</div>
+        <div class="wr-top"><span class="wr-mark">RAVE WRAPPED <b>${d.year}</b></span><button class="wr-close" onclick="closeWrapped()" aria-label="Close Rave Wrapped">✕</button></div>
+        ${i > 0 ? '<button class="wr-tap wr-tap-prev" onclick="wrappedGo(-1)" aria-label="Previous"></button>' : ''}
+        ${kind !== 'share' ? '<button class="wr-tap wr-tap-next" onclick="wrappedGo(1)" aria-label="Next"></button>' : ''}
+        <div class="wr-slide">${wrSlideHTML(kind, d)}</div>
+        ${kind !== 'share' && kind !== 'intro' ? '<div class="wr-foot">MYRAVEFAM.COM</div>' : ''}
+      </div>`;
+    const story = card.firstElementChild;
+    story.addEventListener('pointerdown', wrPressStart);
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach(t => story.addEventListener(t, wrPressEnd));
+    if (kind === 'share') { wrFitPoster(); wrPrepareShare(); }
+    clearTimeout(_wr.timer);
+    _wr.remaining = WRAPPED_SLIDE_MS;
+    if (kind !== 'share') wrStartTimer();
+  }
+
+  function wrFitPoster() {
+    const fit = document.querySelector('#wrapped-card .wr-poster-fit');
+    const scaler = fit && fit.firstElementChild;
+    if (!scaler) return;
+    const k = Math.min(1, fit.clientWidth / 360, fit.clientHeight / 640);
+    scaler.style.transform = `scale(${k})`;
+    scaler.style.height = `${640 * k}px`;
+    scaler.style.width = '360px';
+  }
+
+  function wrStartTimer() {
+    _wr.slideStart = Date.now();
+    _wr.timer = setTimeout(() => wrappedGo(1), _wr.remaining);
+  }
+  function wrPressStart() {
+    if (!_wr) return;
+    _wr.pressAt = Date.now();
+    clearTimeout(_wr.timer);
+    _wr.remaining = Math.max(0, _wr.remaining - (Date.now() - _wr.slideStart));
+    document.querySelector('#wrapped-card .wr-story')?.classList.add('paused');
+  }
+  function wrPressEnd() {
+    if (!_wr || !_wr.pressAt) return;
+    if (Date.now() - _wr.pressAt > 350) _wr.suppressClick = true; // a hold pauses; it isn't a tap
+    _wr.pressAt = 0;
+    document.querySelector('#wrapped-card .wr-story')?.classList.remove('paused');
+    if (_wr.slides[_wr.i] !== 'share') wrStartTimer();
+  }
+
+  function wrappedGo(step) {
+    if (!_wr) return;
+    if (_wr.suppressClick) { _wr.suppressClick = false; return; }
+    const next = _wr.i + step;
+    if (next < 0) return;
+    if (next >= _wr.slides.length) return; // the share slide is the end; close with ✕
+    _wr.i = next;
+    wrRender();
+  }
+
+  function wrKey(e) {
+    if (!_wr) return;
+    if (e.key === 'Escape') closeWrapped();
+    else if (e.key === 'ArrowRight') wrappedGo(1);
+    else if (e.key === 'ArrowLeft') wrappedGo(-1);
+  }
+
+  async function openWrapped() {
     const you = squad.find(r => r.isYou);
     if (!you) return;
-
-    // Only count raves that have actually happened — future RSVPs are excluded.
-    const myFests = festivals.filter(f => (you.festIds || []).some(id => String(id) === String(f.id)) && isFestAchieved(f));
-    const now = new Date();
-    const thisYear = now.getFullYear();
-    const totalRaves = myFests.length;
-    const totalDays = myFests.reduce((sum, f) => sum + attendedDayCount(you, f), 0);
-    const cities = [...new Set(myFests.map(f => f.location).filter(Boolean).map(l => l.split(',')[0].trim()))];
-
-    const emojiCounts = {};
-    Object.keys(festVibesCache).forEach(fid => {
-      const mine = (festVibesCache[fid] || []).find(v => String(v.raverId) === String(you.id));
-      if (mine?.emoji) emojiCounts[mine.emoji] = (emojiCounts[mine.emoji] || 0) + 1;
-    });
-    const topEmoji = Object.entries(emojiCounts).sort((a,b) => b[1]-a[1])[0]?.[0] || '🎧';
-
-    const allTags = [...(you.vibeTags || []), ...(you.customVibeTags || [])];
-    const personality = getPersonalityLabel(you.genres || [], allTags);
-    const genres = (you.genres || []).slice(0, 6);
-    const topTags = allTags.slice(0, 6);
-    const myCrew = crews.find(c => (c.squadIds || []).some(id => String(id) === String(you.id)));
-
-    document.getElementById('wrapped-card').innerHTML = `
-      <div class="wrapped-year">myravefam.com · ${thisYear}</div>
-      <div class="wrapped-headline">Your Rave<br><span>Life ${thisYear}</span></div>
-      <div class="wrapped-stats-grid">
-        <div class="wrapped-stat-block">
-          <div class="wrapped-stat-num">${totalRaves}</div>
-          <div class="wrapped-stat-label">Raves Logged</div>
-        </div>
-        <div class="wrapped-stat-block">
-          <div class="wrapped-stat-num">${totalDays}</div>
-          <div class="wrapped-stat-label">Days Raved</div>
-        </div>
-        <div class="wrapped-stat-block">
-          <div class="wrapped-stat-num">${cities.length || 1}</div>
-          <div class="wrapped-stat-label">Cities Hit</div>
-        </div>
-        <div class="wrapped-stat-block">
-          <div class="wrapped-stat-num">${topEmoji}</div>
-          <div class="wrapped-stat-label">Signature Vibe</div>
-        </div>
-      </div>
-      <div class="wrapped-personality-block">
-        <div class="wrapped-personality-emoji">${personality.emoji}</div>
-        <div>
-          <div class="wrapped-personality-label">${escHtml(personality.label)}</div>
-          <div class="wrapped-personality-sub">${escHtml(personality.sub || '')}</div>
-        </div>
-      </div>
-      ${genres.length ? `<div class="wrapped-label">Genres</div><div style="margin-bottom:6px;position:relative;">${genres.map(g => `<span class="stats-pill">${escHtml(g)}</span>`).join('')}</div>` : ''}
-      ${topTags.length ? `<div class="wrapped-label">Your Vibes</div><div style="margin-bottom:14px;position:relative;">${topTags.map(t => { const p = getPreset(t); return `<span class="stats-pill cyan">${escHtml(p ? `${p.icon} ${p.label}` : t)}</span>`; }).join('')}</div>` : ''}
-      ${myCrew ? `<div style="font-size:0.68rem;color:rgba(var(--white-rgb),0.3);font-family:'Outfit',sans-serif;margin-bottom:14px;position:relative;">🫂 ${escHtml(myCrew.name)}</div>` : ''}
-      <div class="wrapped-footer">myravefam.com · Track your rave life</div>
-      <div class="wrapped-actions">
-        <button class="wrapped-share-btn" onclick="shareWrapped()">📲 Share Card</button>
-        <button class="wrapped-close-btn" onclick="closeWrapped()">Close</button>
-      </div>
-    `;
+    const year = new Date().getFullYear();
+    const d = wrappedData(you, year);
+    // This year's PLUR gains (not lifetime totals) for the PLUR slide. A slow or
+    // failed read just drops the slide rather than holding the story up.
+    if (d.fests.length && !String(you.id).startsWith('temp_')) {
+      const b = statsRangeBounds(String(year));
+      const read = sb.from('point_events').select('track, amount').eq('raver_id', you.id)
+        .gte('created_at', b.start.toISOString()).lt('created_at', b.end.toISOString()).limit(5000);
+      const res = await Promise.race([read, new Promise(r => setTimeout(() => r(null), 2500))]);
+      if (res && !res.error && res.data) {
+        const t = { peace: 0, love: 0, unity: 0, respect: 0 };
+        res.data.forEach(e => { if (e.track in t) t[e.track] += Number(e.amount) || 0; });
+        d.plur = { ...t, total: t.peace + t.love + t.unity + t.respect };
+      }
+    }
+    _wr = { d, slides: wrSlideList(d), i: 0, timer: null, remaining: WRAPPED_SLIDE_MS, pressAt: 0, suppressClick: false, shareToken: 0, blob: null };
     document.getElementById('wrapped-overlay').classList.add('open');
+    document.addEventListener('keydown', wrKey);
+    window.addEventListener('resize', wrFitPoster);
+    wrRender();
   }
 
   function closeWrapped() {
+    if (_wr) clearTimeout(_wr.timer);
+    _wr = null;
+    document.removeEventListener('keydown', wrKey);
+    window.removeEventListener('resize', wrFitPoster);
     document.getElementById('wrapped-overlay').classList.remove('open');
+    document.getElementById('wrapped-card').innerHTML = '';
   }
 
-  async function shareWrapped() {
+  // Renders the poster to a 1080×1920 PNG in the background as soon as the share
+  // slide opens, NOT on tap: iOS Safari only allows navigator.share() as the direct
+  // result of a tap, so the tap handler (shareWrapped) must not await html2canvas.
+  // Same reasoning and shape as prepareCrewShareImage.
+  async function wrPrepareShare() {
+    if (!_wr) return;
+    const token = ++_wr.shareToken;
+    _wr.blob = null;
+    wrShareButtons('preparing');
     await ensureHtml2Canvas();
-    const card = document.getElementById('wrapped-card');
-    const actions = card.querySelector('.wrapped-actions');
-    if (actions) actions.style.display = 'none';
+    if (!_wr || token !== _wr.shareToken) return;
+    if (typeof html2canvas === 'undefined') { wrShareButtons('failed'); return; }
+    const holder = document.createElement('div');
+    holder.className = 'wr-poster-export';
+    holder.innerHTML = wrPosterHTML(_wr.d);
+    document.body.appendChild(holder);
+    const poster = holder.firstElementChild;
     try {
-      if (typeof html2canvas !== 'undefined') {
-        // ignoreElements: html2canvas clones the whole document (not just
-        // `card`) to replicate CSS cascade — this app has many hidden
-        // pages/modals mounted in the DOM at once, and any one of them
-        // (a tainted <video>, or something else entirely) can block that
-        // whole clone step. Skip everything that isn't card itself, a
-        // descendant of it, or an ancestor of it — EXCEPT <head> (a sibling
-        // of <body>, not an ancestor), which must always survive since it
-        // holds the stylesheet. See the crew share card's
-        // prepareCrewShareImage for how this was diagnosed.
-        const canvas = await html2canvas(card, { backgroundColor: '#06000f', scale: 2, useCORS: true, logging: false, ignoreElements: (el) => {
+      if (document.fonts && document.fonts.ready) await withTimeout(document.fonts.ready, 3000, 'Loading fonts').catch(() => {});
+      // ignoreElements: keep only the poster, its descendants and ancestors, plus
+      // <head> (the stylesheet) — the app's hidden pages stall html2canvas's clone.
+      const canvas = await withTimeout(html2canvas(poster, {
+        backgroundColor: '#050509', scale: 3, width: 360, height: 640, useCORS: true, logging: false,
+        ignoreElements: (el) => {
           if (document.head.contains(el) || el === document.head) return false;
-          return el.tagName === 'VIDEO' || (el !== card && !card.contains(el) && !el.contains(card));
-        } });
-        if (actions) actions.style.display = '';
-        canvas.toBlob(async (blob) => {
-          if (!blob) { toastError('Could not generate image'); return; }
-          const file = new File([blob], 'my-rave-life.png', { type: 'image/png' });
-          if (navigator.canShare && navigator.canShare({ files: [file] })) {
-            try { await navigator.share({ files: [file], title: 'My Rave Life — RaveFAM' }); } catch {}
-          } else {
-            const url = URL.createObjectURL(blob);
-            try {
-              const a = document.createElement('a');
-              a.href = url; a.download = 'my-rave-life.png'; a.click();
-              showToast('Wrapped card downloaded');
-            } finally {
-              setTimeout(() => URL.revokeObjectURL(url), 1000);
-            }
-          }
-        }, 'image/png');
-      } else {
-        if (actions) actions.style.display = '';
-        showToast('Screenshot this card to share');
+          return el.tagName === 'VIDEO' || (el !== poster && !poster.contains(el) && !el.contains(poster));
+        },
+      }), 15000, 'Rendering Wrapped');
+      const blob = await withTimeout(new Promise(r => canvas.toBlob(r, 'image/png')), 5000, 'Generating the image');
+      if (!_wr || token !== _wr.shareToken) return;
+      if (!blob) { wrShareButtons('failed'); return; }
+      _wr.blob = blob;
+      wrShareButtons('ready');
+    } catch (e) {
+      console.error('wrapped share: render failed', e && e.name, e && e.message);
+      if (_wr && token === _wr.shareToken) wrShareButtons('failed');
+    } finally {
+      holder.remove();
+    }
+  }
+
+  function wrShareButtons(state) {
+    const [primary, save] = document.querySelectorAll('#wrapped-card .wr-btn');
+    if (!primary) return;
+    const busy = state === 'preparing';
+    primary.disabled = busy; save.disabled = busy;
+    primary.textContent = busy ? 'Getting your image ready…' : 'Share to your Story';
+  }
+
+  // The tap handler: synchronous up to the share call, so iOS treats it as the
+  // direct result of the tap.
+  function shareWrapped(saveOnly) {
+    if (!_wr) return;
+    if (!_wr.blob) { toastError("Couldn't build the image. Screenshot this card instead"); return; }
+    wrShareBlob(_wr.blob, saveOnly);
+  }
+
+  async function wrShareBlob(blob, saveOnly) {
+    const year = _wr ? _wr.d.year : new Date().getFullYear();
+    const file = new File([blob], `rave-wrapped-${year}.png`, { type: 'image/png' });
+    if (!saveOnly && navigator.canShare && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], title: `My Rave Wrapped ${year} · RaveFAM` });
+        return;
+      } catch (e) {
+        if (e && e.name === 'AbortError') return; // closed the share sheet
+        console.error('wrapped share: navigator.share failed', e);
       }
-    } catch {
-      if (actions) actions.style.display = '';
-      showToast('Screenshot this card to share');
+    }
+    const url = URL.createObjectURL(blob);
+    if (isIOSSafari() || IS_NATIVE_APP) {
+      // <a download> isn't reliable on iOS: show the finished image in place so a
+      // long-press can save or share it (same fallback as the crew share card).
+      const fit = document.querySelector('#wrapped-card .wr-poster-fit');
+      if (fit) {
+        fit.innerHTML = `<img src="${url}" alt="Your Rave Wrapped ${year} poster" style="max-width:100%;max-height:100%;border-radius:18px;-webkit-touch-callout:default;user-select:auto;-webkit-user-select:auto;">`;
+        showToast('Press and hold the image to save it');
+        return;
+      }
+    }
+    try {
+      const a = document.createElement('a');
+      a.href = url; a.download = `rave-wrapped-${year}.png`; a.click();
+      showToast('Wrapped image saved');
+    } finally {
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
   }
 

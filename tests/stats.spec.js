@@ -45,7 +45,10 @@ test.describe('stats', () => {
     // lives on the Stats button, so open it directly here).
     await page.evaluate(() => openWrapped());
     await expect(page.locator('#wrapped-overlay')).toHaveClass(/open/);
+    // Wrapped is a story now: step to the slide that carries your profile vibe.
+    await page.evaluate(() => { const at = _wr.slides.indexOf('vibe'); for (let k = 0; k < at; k++) wrappedGo(1); });
     const card = page.locator('#wrapped-card');
+    await expect(card).toContainText('Your vibe');
     await expect(card).toContainText('Genres');
     await expect(card).toContainText('Techno');
     await expect(card).toContainText('House');
