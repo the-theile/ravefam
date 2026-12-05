@@ -28273,6 +28273,23 @@
     await postHuddleSystemMessage(crewId, 'main', row, summaryText, link, about);
   }
 
+  // RSVP/interest lines go out once per rave per 24h, so un-RSVPing and
+  // RSVPing again doesn't repeat the line in every crew's Huddle.
+  // key e.g. 'going:<festId>'; returns false if it already went out.
+  const HUDDLE_ANNOUNCE_TTL_MS = 24 * 60 * 60 * 1000;
+  function huddleAnnounceOnce(key) {
+    if (!currentUser) return false;
+    const lsKey = 'rf_huddle_announced_' + currentUser.id;
+    const now = Date.now();
+    let seen = {};
+    try { seen = JSON.parse(localStorage.getItem(lsKey) || '{}') || {}; } catch (e) { seen = {}; }
+    Object.keys(seen).forEach(k => { if (now - seen[k] > HUDDLE_ANNOUNCE_TTL_MS) delete seen[k]; });
+    if (seen[key]) return false;
+    seen[key] = now;
+    try { localStorage.setItem(lsKey, JSON.stringify(seen)); } catch (e) { /* private mode: post anyway */ }
+    return true;
+  }
+
   // Auth uids of the ravers an activity line is about — never the actor, and
   // unclaimed stubs drop out (nobody to badge).
   function activityAbout(...ravers) {
@@ -43451,7 +43468,7 @@
         const who = displayName(you).split(' ')[0];
         const activityMsg = isPast ? `🎟️ ${who} sent it at ${fest.name}!` : `🎪 ${who} is going to ${fest.name}!`;
         const youId = you.id;
-        announceGoing = () => crews.filter(c => c.status !== 'secret' && (c.squadIds || []).some(id => String(id) === String(youId)))
+        announceGoing = () => huddleAnnounceOnce((isPast ? 'sent:' : 'going:') + fest.id) && crews.filter(c => c.status !== 'secret' && (c.squadIds || []).some(id => String(id) === String(youId)))
           .forEach(c => postCrewActivity(c.id, activityMsg, { k: 'rave', id: fest.id }));
       }
       if (currentUser && fest && !isPast) maybeFirstRsvpMoment(fest);
@@ -43568,7 +43585,7 @@
       // rave that's already over isn't news.
       const festLastDay = fest && festDate(fest);
       if (festLastDay) festLastDay.setDate(festLastDay.getDate() + Math.max(1, Number(fest.days) || 1) - 1);
-      if (currentUser && fest && !(festLastDay && festLastDay < TODAY)) {
+      if (currentUser && fest && !(festLastDay && festLastDay < TODAY) && huddleAnnounceOnce('interested:' + fest.id)) {
         const msg = `👀 ${displayName(you).split(' ')[0]} is interested in ${fest.name}`;
         crews.filter(c => c.status !== 'secret' && (c.squadIds || []).some(id => String(id) === String(you.id)))
           .forEach(c => postCrewActivity(c.id, msg, { k: 'rave', id: fest.id }));
