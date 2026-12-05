@@ -11783,7 +11783,7 @@
 
   // App version shown in Settings — bump on every meaningful change and
   // keep in sync with the "version" field in package.json.
-  const APP_VERSION = '2.67.0';
+  const APP_VERSION = '2.67.1';
 
   // ===== SUPABASE INIT =====
   const SUPA_URL  = 'https://tvpgopciioqbqmjjjigh.supabase.co';
@@ -48804,8 +48804,11 @@
     const name = (wrFirstName(d.you.name) || 'Raver').toUpperCase();
     const bill = d.seen.map(x => escHtml(x.artist.name.toUpperCase()));
     const beams = [-50, -32, -15, 0, 15, 32, 50].map(a => `<div style="position:absolute;left:179px;top:-30px;width:2px;height:640px;transform-origin:50% 0;transform:rotate(${a}deg);background:linear-gradient(to bottom,#FF2D78,transparent 75%);opacity:0.3;"></div>`).join('');
-    const ranked = Object.entries(d.genreCounts).sort((a, b) => b[1] - a[1]).slice(0, 6);
-    const dna = d.genreTotal ? ranked.map(([g, n]) => `<div style="width:${(n / d.genreTotal * 100).toFixed(1)}%;background:${genreColor(titleCaseGenre(g))};"></div>`).join('') : '';
+    const allRanked = Object.entries(d.genreCounts).sort((a, b) => b[1] - a[1]);
+    const ranked = allRanked.slice(0, 6);
+    const otherN = allRanked.slice(6).reduce((s, [, n]) => s + n, 0); // the tail, so the bar fills edge to edge
+    const dna = d.genreTotal ? ranked.map(([g, n]) => `<div style="width:${(n / d.genreTotal * 100).toFixed(1)}%;background:${genreColor(titleCaseGenre(g))};"></div>`).join('')
+      + (otherN ? `<div style="width:${(otherN / d.genreTotal * 100).toFixed(1)}%;background:rgba(255,255,255,0.35);"></div>` : '') : '';
     const facts = [`${d.fests.length} RAVE${d.fests.length === 1 ? '' : 'S'}`, `${d.days} DAY${d.days === 1 ? '' : 'S'}`, `${d.cities.length} ${d.cities.length === 1 ? 'CITY' : 'CITIES'}`];
     if (d.travel) facts.push(`${wrNum(d.travel.total * 2)} MI`);
     const stat = (n, l) => `<div><div style="font-family:'Urbanist',sans-serif;font-weight:900;font-size:22px;">${n}</div><div style="font-size:10px;letter-spacing:1px;color:rgba(255,255,255,0.7);">${l}</div></div>`;
