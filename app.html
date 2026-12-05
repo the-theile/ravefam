@@ -11786,7 +11786,7 @@
 
   // App version shown in Settings — bump on every meaningful change and
   // keep in sync with the "version" field in package.json.
-  const APP_VERSION = '2.67.6';
+  const APP_VERSION = '2.68.0';
 
   // ===== SUPABASE INIT =====
   const SUPA_URL  = 'https://tvpgopciioqbqmjjjigh.supabase.co';
@@ -11948,7 +11948,7 @@
   }
   function updateAdminMenuVisibility() {
     const badge = document.getElementById('admin-menu-badge');
-    if (badge) badge.classList.toggle('has-unread', isModerator() && openFlagCount > 0);
+    if (badge) badge.classList.toggle('has-unread', isModerator() && (openFlagCount + pendingDeleteRequestCount) > 0);
   }
   function toggleAdminMenu() {
     const menu = document.getElementById('admin-menu');
@@ -12131,6 +12131,18 @@
     return data || [];
   }
 
+  // Delete requests (delete policy v2, see guardedDelete) — pending queue for
+  // the Mod Dashboard. Moderator-only per RLS; counts toward the mod badge.
+  let pendingDeleteRequestCount = 0;
+  async function dbLoadPendingDeleteRequests() {
+    if (!isModerator()) return [];
+    const { data, error } = await sb.from('delete_requests')
+      .select('*').eq('status', 'pending').order('created_at', { ascending: true });
+    if (error) { console.error('delete_requests load error', error); return []; }
+    pendingDeleteRequestCount = (data || []).length;
+    return data || [];
+  }
+
   // Closing a report goes through mod_resolve_flag so every open report on the
   // same target closes together and the reporters (and, on removal, the owner)
   // are notified server-side. outcome: 'removed' | 'actioned' | 'no_violation'.
@@ -12211,7 +12223,7 @@
     if (!btn) return;
     btn.style.display = isModerator() ? '' : 'none';
     const badge = document.getElementById('mod-dash-badge');
-    if (badge) badge.classList.toggle('has-unread', openFlagCount > 0);
+    if (badge) badge.classList.toggle('has-unread', (openFlagCount + pendingDeleteRequestCount) > 0);
     updateAdminMenuVisibility();
   }
 
@@ -12314,7 +12326,9 @@
     return {
       canAddFestival: true,                    // any logged-in user
       canEdit:        isCreator || mod,
-      canDelete:      (isCreator || mod) && !hasOtherGoers,
+      // Mods skip delete review; a creator with other goers asks a mod instead
+      // (showDeleteRaveConfirm → request_delete).
+      canDelete:      mod || (isCreator && !hasOtherGoers),
       canArchive:     isCreator || mod,         // non-destructive, so no RSVP block
       canAddVibe:     true,                     // any logged-in user (their own raver's vibe)
     };
@@ -16303,7 +16317,10 @@
     if (refreshCatalogs) {
     dbLoadModerators().catch(catalogFailure('dbLoadModerators')).then(() => {
       updateModBadge();
-      return isModerator() ? dbLoadFlags().catch(reportBackgroundFailure('dbLoadFlags')) : null;
+      return isModerator() ? Promise.all([
+        dbLoadFlags().catch(reportBackgroundFailure('dbLoadFlags')),
+        dbLoadPendingDeleteRequests().catch(reportBackgroundFailure('dbLoadPendingDeleteRequests')),
+      ]) : null;
     }).then(updateModBadge);
     dbLoadSuperAdmin().catch(catalogFailure('dbLoadSuperAdmin')).then(() => { updatePMDashBadge(); maybeInitEruda(); });
     }
@@ -17712,9 +17729,106 @@
         toastError('Whoa, slow down. Max 5 of these per hour');
         return { ok: false, rateLimited: true };
       }
+      // enforce_delete_impact: someone else started using it since the
+      // impact check ran (see guardedDelete). Tapping delete again offers
+      // the request-a-mod flow.
+      if (msg.includes('DELETE_NEEDS_REVIEW')) {
+        toastError('Someone else is using this now. Tap delete again to ask a mod');
+        return { ok: false, rateLimited: true };
+      }
       return { ok: false, rateLimited: false };
     }
     return { ok: true, rateLimited: false };
+  }
+
+  // ===== DELETE POLICY: free unless it impacts another real user =====
+  // delete_impact() (supabase/migrations/20261205020000_delete_requests.sql)
+  // returns null when nobody else is affected, else why: another claimed
+  // user interacted, the delete takes their content with it, or the item is
+  // >24h old and visible to others. Impacting deletes become a request a
+  // moderator approves or denies; the item stays live meanwhile. Mods, and
+  // crew leads inside their own crew, skip all of this (`bypass`).
+  const DELETE_IMPACT_COPY = {
+    interacted:  'Others in the fam have voted, reacted, RSVPed or been tagged on this.',
+    others_data: 'Deleting it would take other ravers’ stuff down with it.',
+    aged:        'It’s been up for over a day, so the fam may be counting on it.',
+  };
+
+  async function dbDeleteImpact(table, id) {
+    const { data, error } = await sb.rpc('delete_impact', { p_table: table, p_id: id });
+    if (error) { console.error('delete_impact error', error); return { impact: null, error }; }
+    // delete_impact returns text: a code or null. Anything else is not an impact.
+    return { impact: typeof data === 'string' && data ? data : null, error: null };
+  }
+
+  async function dbFindPendingDeleteRequest(table, id) {
+    if (!currentUser) return null;
+    const { data, error } = await sb.from('delete_requests')
+      .select('id, entity_label, created_at')
+      .eq('entity_table', table).eq('entity_id', id)
+      .eq('requested_by', currentUser.id).eq('status', 'pending')
+      .maybeSingle();
+    if (error) { console.error('delete_requests lookup error', error); return null; }
+    return data;
+  }
+
+  async function dbRequestDelete(table, id, reason) {
+    const { error } = await sb.rpc('request_delete', { p_table: table, p_id: id, p_reason: reason });
+    if (error) {
+      // Nobody's affected anymore (e.g. the only voter un-voted): it's a free
+      // delete now, so let the caller just do it.
+      if ((error.message || '').includes('NO_IMPACT')) return 'no_impact';
+      console.error('request_delete error', error);
+      toastError('Could not send the request. Try again', error);
+      return false;
+    }
+    showToast('📨 Sent to a mod. It stays up until they decide');
+    return true;
+  }
+
+  function showPendingDeleteRequest(req) {
+    showConfirm(
+      'Removal already requested',
+      'A mod is reviewing this. It stays up until they decide. Want to cancel your request?',
+      '↩️ Cancel request',
+      async () => {
+        const { data, error } = await sb.rpc('cancel_delete_request', { p_request_id: req.id });
+        if (error || !data) { toastError('Could not cancel. It may already be decided', error); return; }
+        showToast('Request cancelled');
+      }
+    );
+  }
+
+  // One entry point for every covered delete. `onDelete(reason)` runs the
+  // existing soft-delete path; reason is null for free deletes.
+  async function guardedDelete({ table, id, bypass, title, body, okLabel, onDelete }) {
+    if (bypass || !currentUser || String(id).startsWith('temp_')) {
+      showConfirm(title, body, okLabel, () => onDelete(null));
+      return;
+    }
+    const pending = await dbFindPendingDeleteRequest(table, id);
+    if (pending) { showPendingDeleteRequest(pending); return; }
+    const { impact, error } = await dbDeleteImpact(table, id);
+    if (error) { toastError('Could not check this right now. Try again', error); return; }
+    if (!impact) {
+      showConfirm(title, body, okLabel, () => onDelete(null));
+      return;
+    }
+    showConfirmWithReason(
+      'Ask a mod to remove this?',
+      `${DELETE_IMPACT_COPY[impact] || ''} A mod will review it, and it stays up until then.`,
+      '📨 Send to a mod',
+      async (reason) => {
+        const res = await dbRequestDelete(table, id, reason);
+        if (res === 'no_impact') onDelete(null);
+      },
+      { label: 'Why should it come down?', placeholder: 'e.g. wrong info, duplicate, plans changed…' }
+    );
+  }
+
+  // Crew content: mods and the crew's own lead skip review.
+  function crewDeleteBypass(crewId) {
+    return isModerator() || !!getCrew(crewId)?.isLead;
   }
 
   // Undoes a soft delete (Mod Dashboard "Restore" action) and logs its own
@@ -21442,7 +21556,8 @@
   }
 
   // ===== MOD DASHBOARD =====
-  let modDashTab = 'reports';  // 'reports' | 'recent' | 'genres' | 'settimes' | 'scout' | 'gifs' | 'guide'
+  let modDashTab = 'reports';  // 'reports' | 'delreq' | 'recent' | 'genres' | 'settimes' | 'scout' | 'gifs' | 'guide'
+  let modDashDeleteRequests = []; // pending delete_requests as rendered
   let modDashRecentRows = [];  // last-loaded audit_logs rows, keyed by id for Restore lookups
   let modDashOpenFlags = [];   // open flags as rendered, for the action sheets' lookups
 
@@ -21458,8 +21573,9 @@
   function closeModDashboard() { closeDetail(); }
 
   async function renderModDashboard() {
-    const [flags, recent, missingGenreArtists, setTimeReports, scout] = await Promise.all([dbLoadFlags(), dbLoadRecentDestructiveActions(), dbLoadMissingGenreArtists(), dbLoadSetTimeReports(), dbLoadScoutReview()]);
+    const [flags, recent, missingGenreArtists, setTimeReports, scout, deleteRequests] = await Promise.all([dbLoadFlags(), dbLoadRecentDestructiveActions(), dbLoadMissingGenreArtists(), dbLoadSetTimeReports(), dbLoadScoutReview(), dbLoadPendingDeleteRequests()]);
     modScout = scout;
+    modDashDeleteRequests = deleteRequests;
     modDashRecentRows = recent;
     modMissingGenreArtists = missingGenreArtists;
     modSetTimeReports = setTimeReports;
@@ -21476,6 +21592,7 @@
       <div class="text-hint-lg" style="margin-bottom:18px;">Keep the frequency clean — review reports and undo destructive actions.</div>
       <div class="status-toggle" style="margin-bottom:18px;flex-wrap:wrap;">
         <button class="status-opt ${modDashTab==='reports'?'active':''}" onclick="switchModDashTab('reports')">🚩 Reports${openCount ? ` (${openCount})` : ''}</button>
+        <button class="status-opt ${modDashTab==='delreq'?'active':''}" onclick="switchModDashTab('delreq')">📨 Delete Requests${deleteRequests.length ? ` (${deleteRequests.length})` : ''}</button>
         <button class="status-opt ${modDashTab==='recent'?'active':''}" onclick="switchModDashTab('recent')">🗑️ Recent Deletes${recent.length ? ` (${recent.length})` : ''}</button>
         <button class="status-opt ${modDashTab==='genres'?'active':''}" onclick="switchModDashTab('genres')">🎵 Missing Genres${missingGenreArtists.length ? ` (${missingGenreArtists.length})` : ''}</button>
         <button class="status-opt ${modDashTab==='settimes'?'active':''}" onclick="switchModDashTab('settimes')">🕘 Set times${setTimeReports.length ? ` (${setTimeReports.length})` : ''}</button>
@@ -21501,6 +21618,10 @@
       body.innerHTML = open.length
         ? `<div class="events-list">${open.map(flagCardHTML).join('')}</div>`
         : `<div class="es-block" style="padding:40px 24px;"><div class="es-icon">✨</div><div class="es-headline">Nothing to review</div><div class="es-sub">All clear. The fam's behaving.</div></div>`;
+    } else if (modDashTab === 'delreq') {
+      body.innerHTML = modDashDeleteRequests.length
+        ? `<div class="events-list">${modDashDeleteRequests.map(deleteRequestCardHTML).join('')}</div>`
+        : `<div class="es-block" style="padding:40px 24px;"><div class="es-icon">📨</div><div class="es-headline">No delete requests</div><div class="es-sub">When someone wants to pull something the fam is using, it lands here.</div></div>`;
     } else if (modDashTab === 'recent') {
       body.innerHTML = recent.length
         ? `<div class="events-list">${recent.map(recentDeleteCardHTML).join('')}</div>`
@@ -22258,6 +22379,56 @@
       </div>`;
   }
 
+  // ===== MOD DASHBOARD: delete requests =====
+  // A regular user's delete that would impact another real user (see
+  // guardedDelete). Approve soft-deletes it server-side with the same
+  // cascades as the client path; deny leaves it up. Either way the
+  // requester gets a notification (decide_delete_request).
+  const DELETE_REQUEST_TABLE_TO_TYPE = {
+    crew_polls: 'poll', dream_board_pins: 'dream_pin', crew_jams: 'jam', crew_archive_links: 'archive_link',
+    game_plan_items: 'game_plan_item', festivals: 'festival', ravers: 'raver',
+  };
+
+  function deleteRequestCardHTML(req) {
+    const typeLabel = FLAG_TARGET_LABELS[DELETE_REQUEST_TABLE_TO_TYPE[req.entity_table]] || req.entity_table;
+    const crew = req.crew_id ? getCrew(req.crew_id) : null;
+    const when = formatModDate(req.created_at);
+    return `
+      <div class="event-item">
+        <div class="event-item-body" style="align-items:flex-start;">
+          <div class="event-info">
+            <div class="event-name">${escHtml(typeLabel)}: "${escHtml(req.entity_label || 'Untitled')}"</div>
+            <div class="event-meta">${escHtml(req.requester_name || 'A raver')} asks: "${escHtml(req.reason)}"</div>
+            <div class="event-meta" style="opacity:0.8;">⚠️ ${escHtml(DELETE_IMPACT_COPY[req.impact] || req.impact)}</div>
+            <div class="event-meta" style="opacity:0.7;" title="${escHtml(when.full)}">${crew ? `${escHtml(crew.name)} · ` : ''}${escHtml(when.rel)}</div>
+            <div style="display:flex;gap:8px;margin-top:10px;">
+              <button class="btn btn-ghost" style="padding:8px 14px;font-size:0.76rem;color:var(--neon-pink);" data-req-id="${escHtml(req.id)}" onclick="decideDeleteRequestById(this.dataset.reqId, true)">🗑️ Approve delete</button>
+              <button class="btn btn-ghost" style="padding:8px 14px;font-size:0.76rem;" data-req-id="${escHtml(req.id)}" onclick="decideDeleteRequestById(this.dataset.reqId, false)">🛡️ Keep it up</button>
+            </div>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function decideDeleteRequestById(reqId, approve) {
+    const req = modDashDeleteRequests.find(r => String(r.id) === String(reqId));
+    if (!req) { toastError('Could not find that request. Refresh and try again'); return; }
+    const label = req.entity_label ? `"${req.entity_label}"` : 'this';
+    showConfirm(
+      approve ? 'Approve this delete?' : 'Deny this request?',
+      approve ? `Removes ${label} for everyone. You can still restore it from Recent Deletes.` : `${label} stays up, and the requester gets told.`,
+      approve ? '🗑️ Delete it' : '🛡️ Keep it up',
+      async () => {
+        const { data, error } = await sb.rpc('decide_delete_request', { p_request_id: req.id, p_approve: approve });
+        if (error) { toastError('Could not save that decision. Try again', error); return; }
+        if (!data) toastError('Already decided or cancelled');
+        else showToast(approve ? 'Deleted. Requester notified' : 'Kept up. Requester notified');
+        if (approve && data) { await loadAllData(); renderCrews(); renderEvents(); }
+        if (document.getElementById('page-mod-dashboard')?.classList.contains('active')) renderModDashboard();
+      }
+    );
+  }
+
   // ===== MOD GUIDE (quick reference tab) =====
   let modGuideOpenSections = new Set(['overview']);
 
@@ -22326,6 +22497,7 @@
         ${modGuideBullet(`<b>Flagging:</b> any logged-in user can flag anything with a 🚩 button — ravers, raves, crews, crew members, vibe tags, Huddle messages, vibe captions, photos, dream pins, archive links, polls, jams, vendors, venues and reviews. Reporters pick a category (Spam, Harassment, Fake, Inappropriate, Safety, Other) plus optional details. Someone can't stack a second open report on a target they already have one open on.`)}
         ${modGuideBullet(`<b>🚩 Reports tab:</b> open reports, <b>🛟 Safety first</b> (red cards — every mod also gets a notification when one comes in), then newest. Each card shows the reported content, who posted it (reports against them, how many were upheld, warnings, active restrictions, full history), and who reported it (how many they've filed and how many were dismissed — useful for spotting grudge reports).`)}
         ${modGuideBullet(`<b>Closing a report closes every open report on the same thing</b>, and the reporters get a "thanks, we took action" or "it's within the PLUR Code" notification. Reporters stay anonymous to everyone but mods.`)}
+        ${modGuideBullet(`<b>📨 Delete Requests tab:</b> ravers delete their own stuff freely unless it affects someone else (others voted/reacted/RSVPed, it takes others' content with it, or it's been up 24h+ where others can see it). Then they ask you, with a reason. The item stays up until you 🗑️ approve or 🛡️ keep it; they get notified either way. Crew leads (in their own crew) and mods skip this.`)}
         ${modGuideBullet(`<b>🗑️ Recent Deletes tab:</b> the latest soft-deletes/removals app-wide, each with a one-tap ↩️ Restore.`)}
         ${modGuideBullet(`<b>🎵 Missing Genres tab:</b> any artist with an empty genre list — mostly ones a raver typed in fresh while tagging a favorite/lineup artist. No separate report needed: it's a live query, so an artist drops off the list the moment a genre is saved on it. Pick one or more tags (existing ones autocomplete, or type a new one) and hit Save.`)}
         ${modGuideBullet(`<b>Rate limits:</b> destructive actions are capped server-side — new accounts: 1/day, everyone else: 5/hour. You'll see a toast if it's hit.`)}
@@ -22356,7 +22528,7 @@
     ` },
     { id: 'edge-cases', icon: '⚠️', title: 'Common Edge Cases & Gotchas', body: `
       <div class="v-stack">
-        ${modGuideBullet(`Can't delete a festival with other people's RSVPs on it — even as creator/mod. Archive instead.`)}
+        ${modGuideBullet(`A creator can't delete a rave other people are going to (or one that's been up 24h+). They archive it or send you a Delete Request. Mods can delete it directly.`)}
         ${modGuideBullet(`Crew status can only be changed by the Crew Leader — mods deliberately can't override it.`)}
         ${modGuideBullet(`Restoring deleted crew content is moderator-only, even for the leader who deleted it.`)}
         ${modGuideBullet(`Claiming a profile locks out crew-leader editing of location/Instagram/phone/radiate — that's the person's own privacy call now.`)}
@@ -28607,32 +28779,31 @@
   }
 
   function deleteGamePlanItem(itemId, crewId, label, onDone) {
-    showConfirmWithReason(
-      `Remove this ${label}?`,
-      'This removes it from the Rave Plan for everyone.',
-      '🗑️ Remove',
-      async (reason) => {
+    guardedDelete({
+      table: 'game_plan_items', id: itemId, bypass: crewDeleteBypass(crewId),
+      title: `Remove this ${label}?`,
+      body: 'This removes it from the Rave Plan for everyone.',
+      okLabel: '🗑️ Remove',
+      onDelete: async (reason) => {
         const ok = await dbDeleteGamePlanItem(itemId, crewId, reason);
         if (ok && onDone) onDone();
       },
-      { label: 'Why are you removing this?', placeholder: 'e.g. added by mistake, out of date…' }
-    );
+    });
   }
 
-  // Tasks get adjusted constantly as plans change, and any crew member can
-  // now remove one (see enforce_game_plan_item_soft_delete) — a one-tap
-  // confirm instead of requiring a typed reason, unlike every other Game
-  // Plan item kind above.
+  // Tasks get adjusted constantly as plans change — same delete policy as
+  // every other Game Plan item, just with task-specific copy.
   function deleteGamePlanTask(itemId, crewId, onDone) {
-    showConfirm(
-      'Remove this task?',
-      'Anyone in the crew can add it back if it\'s still needed.',
-      '🗑️ Remove',
-      async () => {
-        const ok = await dbDeleteGamePlanItem(itemId, crewId, null);
+    guardedDelete({
+      table: 'game_plan_items', id: itemId, bypass: crewDeleteBypass(crewId),
+      title: 'Remove this task?',
+      body: 'Anyone in the crew can add it back if it\'s still needed.',
+      okLabel: '🗑️ Remove',
+      onDelete: async (reason) => {
+        const ok = await dbDeleteGamePlanItem(itemId, crewId, reason);
         if (ok && onDone) onDone();
-      }
-    );
+      },
+    });
   }
 
   // ── Tab shell: rave picker + section switcher + the 5 panels ──
@@ -30866,16 +31037,16 @@
   }
 
   function deleteDreamPin(pinId, crewId) {
-    showConfirmWithReason(
-      'Remove this pin?',
-      'This removes it from the dream board for everyone.',
-      '🗑️ Remove Pin',
-      async (reason) => {
+    guardedDelete({
+      table: 'dream_board_pins', id: pinId, bypass: crewDeleteBypass(crewId),
+      title: 'Remove this pin?',
+      body: 'This removes it from the dream board for everyone.',
+      okLabel: '🗑️ Remove Pin',
+      onDelete: async (reason) => {
         const ok = await dbDeleteDreamPin(pinId, crewId, reason);
         if (ok) rerenderDreamBoard(crewId);
       },
-      { label: 'Why are you removing this pin?', placeholder: 'e.g. duplicate, no longer relevant…' }
-    );
+    });
   }
 
   async function toggleHype(pinId, crewId) {
@@ -31010,16 +31181,16 @@
   }
 
   function deleteArchiveLink(linkId, crewId) {
-    showConfirmWithReason(
-      'Remove this link?',
-      'This removes it from the crew archive for everyone.',
-      '🗑️ Remove Link',
-      async (reason) => {
+    guardedDelete({
+      table: 'crew_archive_links', id: linkId, bypass: crewDeleteBypass(crewId),
+      title: 'Remove this link?',
+      body: 'This removes it from the crew archive for everyone.',
+      okLabel: '🗑️ Remove Link',
+      onDelete: async (reason) => {
         const ok = await dbDeleteArchiveLink(linkId, crewId, reason);
         if (ok) rerenderArchive(crewId);
       },
-      { label: 'Why are you removing this link?', placeholder: 'e.g. broken link, wrong crew…' }
-    );
+    });
   }
 
   function rerenderArchive(crewId) {
@@ -31733,16 +31904,16 @@
   }
 
   function deletePoll(pollId, crewId) {
-    showConfirmWithReason(
-      'Delete this poll?',
-      'This removes the poll and its votes for everyone.',
-      '🗑️ Delete Poll',
-      async (reason) => {
+    guardedDelete({
+      table: 'crew_polls', id: pollId, bypass: crewDeleteBypass(crewId),
+      title: 'Delete this poll?',
+      body: 'This removes the poll and its votes for everyone.',
+      okLabel: '🗑️ Delete Poll',
+      onDelete: async (reason) => {
         const ok = await dbDeletePoll(pollId, crewId, reason);
         if (ok) rerenderPolls(crewId);
       },
-      { label: 'Why are you deleting this poll?', placeholder: 'e.g. wrong info, duplicate poll…' }
-    );
+    });
   }
 
   async function lockPoll(pollId, crewId, isCurrentlyLocked) {
@@ -32343,16 +32514,16 @@
 
   // Jam action handlers
   function deleteJam(jamId, crewId) {
-    showConfirmWithReason(
-      'Remove this playlist?',
-      'This removes it from the crew jams for everyone.',
-      '🗑️ Remove Playlist',
-      async (reason) => {
+    guardedDelete({
+      table: 'crew_jams', id: jamId, bypass: crewDeleteBypass(crewId),
+      title: 'Remove this playlist?',
+      body: 'This removes it from the crew jams for everyone.',
+      okLabel: '🗑️ Remove Playlist',
+      onDelete: async (reason) => {
         const ok = await dbDeleteJam(jamId, crewId, reason);
         if (ok) rerenderJams(crewId);
       },
-      { label: 'Why are you removing this playlist?', placeholder: 'e.g. broken link, wrong vibe…' }
-    );
+    });
   }
 
   async function pinJam(jamId, crewId, isCurrentlyPinned) {
@@ -35860,11 +36031,16 @@
     const crewNote = crewNames.length
       ? `They're in ${crewNames.length} crew${crewNames.length !== 1 ? 's' : ''} (${crewNames.map(n => escHtml(n)).join(', ')}). `
       : '';
-    showConfirmWithReason(
-      `Delete ${firstName}'s profile?`,
-      `${crewNote}This removes the saved spot, their invite code, and their crew/rave links for good.`,
-      `🗑️ Delete Profile`,
-      (reason) => {
+    // Leads skip review only when they lead every crew the spot is in
+    // (mirrors enforce_delete_impact's ravers branch).
+    const inCrews = crews.filter(c => (c.squadIds || []).some(id => String(id) === String(raverId)));
+    const bypass = isModerator() || (inCrews.length > 0 && inCrews.every(c => c.isLead));
+    guardedDelete({
+      table: 'ravers', id: raverId, bypass,
+      title: `Delete ${firstName}'s profile?`,
+      body: `${crewNote}This removes the saved spot, their invite code, and their crew/rave links for good.`,
+      okLabel: `🗑️ Delete Profile`,
+      onDelete: (reason) => {
         // Snapshot crew memberships before the optimistic mutation below
         // clears them, so the audit log can record which crews this touched.
         const affectedCrewIds = crews
@@ -35917,8 +36093,7 @@
           })();
         }
       },
-      { label: 'Why are you deleting this profile?', placeholder: 'e.g. duplicate profile, they asked to be removed…' }
-    );
+    });
   }
 
   function showDeleteCrewConfirm(id) {
@@ -44215,43 +44390,50 @@
     renderEvents(); renderCrews();
   }
 
-  function showDeleteRaveConfirm() {
+  async function showDeleteRaveConfirm() {
     const f = getFestival(activeFestId);
     if (!f) return;
     const perms = festivalPerms(f);
-    // Gate on canEdit, not canDelete: canDelete already folds in "no other
-    // goers", but that's exactly the case this function needs to detect itself
-    // below so it can offer Archive as an alternative — canEdit just checks
-    // creator-or-moderator, deferring the goers question to the branches below.
+    // Gate on canEdit, not canDelete: canDelete folds in "no other goers",
+    // but that's exactly the case this function handles itself below (by
+    // routing it to a mod request) — canEdit just checks creator-or-moderator.
     if (!perms.canEdit) {
       toastError('Only the creator or a moderator can delete this rave');
       return;
     }
-    const goers = festivalGoers(activeFestId);
-    const otherGoers = goers.filter(g => {
-      const owner = g.claimedBy || g.createdBy;
-      return String(owner) !== String(f.createdBy);
-    });
-    if (otherGoers.length) {
-      // Blocked — explain who's affected and offer the non-destructive alternative
-      pendingDeleteFestId = activeFestId;
-      const names = otherGoers.map(g => escHtml(g.name.split(' ')[0])).join(', ');
-      document.getElementById('delete-rave-sheet-content').innerHTML = `
-        <div style="text-align:center;padding:8px 0 20px;">
-          <div style="font-size:2.8rem;margin-bottom:12px;">🎪</div>
-          <div class="modal-title" style="margin-bottom:10px;">${otherGoers.length} ${otherGoers.length !== 1 ? 'people are' : 'person is'} going to "${escHtml(f.name)}"</div>
-          <p class="text-hint-lg" style="line-height:1.65;">${names} would lose it off their calendar if it's deleted — that doesn't feel right. Want to Archive it instead? It comes off the active list, but everyone keeps their RSVPs and memories.</p>
-        </div>
-        <div class="modal-actions">
-          <button class="btn btn-ghost btn-fill" onclick="closeDeleteRaveSheet()">Never mind</button>
-          <button class="btn btn-primary btn-fill" onclick="archiveFestival(pendingDeleteFestId, 'auto: blocked by active RSVPs')">🗄️ Archive instead</button>
-        </div>`;
-      document.getElementById('delete-rave-sheet-overlay').classList.add('open');
-      return;
+    const festId = activeFestId;
+    const goers = festivalGoers(festId);
+    // Delete policy: a creator's delete that impacts other real users becomes
+    // a mod request (see guardedDelete). Mods skip review.
+    if (!isModerator()) {
+      const pending = await dbFindPendingDeleteRequest('festivals', festId);
+      if (pending) { showPendingDeleteRequest(pending); return; }
+      const { impact, error } = await dbDeleteImpact('festivals', festId);
+      if (error) { toastError('Could not check this right now. Try again', error); return; }
+      if (impact) {
+        pendingDeleteFestId = festId;
+        const otherGoers = goers.filter(g => String(g.claimedBy || g.createdBy) !== String(f.createdBy));
+        const why = impact === 'interacted' && otherGoers.length
+          ? `${otherGoers.map(g => escHtml(g.name.split(' ')[0])).join(', ')} ${otherGoers.length !== 1 ? 'are' : 'is'} going, and would lose it off their calendar.`
+          : escHtml(DELETE_IMPACT_COPY[impact] || '');
+        document.getElementById('delete-rave-sheet-content').innerHTML = `
+          <div style="text-align:center;padding:8px 0 20px;">
+            <div style="font-size:2.8rem;margin-bottom:12px;">🎪</div>
+            <div class="modal-title" style="margin-bottom:10px;">Others are counting on "${escHtml(f.name)}"</div>
+            <p class="text-hint-lg" style="line-height:1.65;">${why} Archive it to take it off the active list right now with nothing lost, or ask a mod to delete it. It stays up until they decide.</p>
+          </div>
+          ${reasonFieldHTML({ textareaId: 'fest-delete-reason', confirmBtnId: 'fest-delete-confirm-btn', label: 'Why should it be deleted?', placeholder: 'e.g. duplicate entry, event got cancelled…' })}
+          <div class="modal-actions">
+            <button class="btn btn-ghost btn-fill" onclick="archiveFestival(pendingDeleteFestId, 'auto: delete needed mod review')">🗄️ Archive instead</button>
+            <button class="btn btn-primary btn-fill" id="fest-delete-confirm-btn" disabled onclick="confirmRequestRaveDelete()">📨 Ask a mod</button>
+          </div>`;
+        document.getElementById('delete-rave-sheet-overlay').classList.add('open');
+        return;
+      }
     }
     if (goers.length) {
-      // Only your own network is linked — still destructive, still needs a reason
-      pendingDeleteFestId = activeFestId;
+      // Free (only your own network is linked) or a mod: confirm, no reason.
+      pendingDeleteFestId = festId;
       const goerNames = goers.map(g => escHtml(g.name.split(' ')[0])).join(', ');
       document.getElementById('delete-rave-sheet-content').innerHTML = `
         <div style="text-align:center;padding:8px 0 20px;">
@@ -44259,11 +44441,9 @@
           <div class="modal-title" style="margin-bottom:10px;">Delete "${escHtml(f.name)}"?</div>
           <p class="text-hint-lg" style="line-height:1.65;margin-bottom:8px;">${goers.length} fam member${goers.length !== 1 ? 's' : ''} (${goerNames}) will have it removed from their profiles.</p>
         </div>
-        ${reasonFieldHTML({ textareaId: 'fest-delete-reason', confirmBtnId: 'fest-delete-confirm-btn', label: 'Why are you deleting this?', placeholder: 'e.g. duplicate entry, event got cancelled…' })}
-        <p style="font-size:0.86rem;color:var(--neon-pink);font-weight:700;text-align:center;">This cannot be undone.</p>
         <div class="modal-actions">
           <button class="btn btn-ghost btn-fill" onclick="closeDeleteRaveSheet()">Cancel</button>
-          <button class="btn btn-primary btn-fill" id="fest-delete-confirm-btn" disabled style="background:var(--neon-pink);" onclick="confirmDeleteRave()">Delete</button>
+          <button class="btn btn-primary btn-fill" style="background:var(--neon-pink);" onclick="confirmDeleteRave()">Delete</button>
         </div>`;
       document.getElementById('delete-rave-sheet-overlay').classList.add('open');
     } else {
@@ -44279,14 +44459,22 @@
             <div class="modal-title" style="margin-bottom:12px;">Delete "${escHtml(f.name)}"?</div>
             <p class="text-hint-lg" style="line-height:1.65;margin-bottom:8px;">No fam members are linked to this rave.</p>
           </div>
-          ${reasonFieldHTML({ textareaId: 'fest-delete-reason', confirmBtnId: 'fest-delete-confirm-btn', label: 'Why are you deleting this?', placeholder: 'e.g. duplicate entry, event got cancelled…' })}
-          <p style="font-size:0.86rem;color:var(--neon-pink);font-weight:700;text-align:center;">This cannot be undone.</p>
         </div>
         <div class="page-panel-footer">
           <button class="btn btn-ghost btn-fill" onclick="openRaveEditor(activeFestId)">Cancel</button>
-          <button class="btn btn-primary btn-fill" id="fest-delete-confirm-btn" disabled onclick="deleteRave(activeFestId, document.getElementById('fest-delete-reason').value.trim())" style="background:var(--neon-pink);">Yes, delete it</button>
+          <button class="btn btn-primary btn-fill" onclick="deleteRave(activeFestId, null)" style="background:var(--neon-pink);">Yes, delete it</button>
         </div>`;
     }
+  }
+
+  async function confirmRequestRaveDelete() {
+    const id = pendingDeleteFestId;
+    const reason = document.getElementById('fest-delete-reason')?.value.trim();
+    if (!id || !reason) return;
+    closeDeleteRaveSheet();
+    const res = await dbRequestDelete('festivals', id, reason);
+    if (res === 'no_impact') deleteRave(id, null);
+    else if (res) closeRaveEditor();
   }
 
   function closeDeleteRaveSheet() {

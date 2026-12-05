@@ -48,8 +48,8 @@ test.describe('soft delete + audit log', () => {
     await bootAuthedApp(page);
 
     await page.evaluate(() => { deleteUnclaimedProfile('r-sam'); });
-    // Reason is now mandatory — the confirm button stays disabled until filled.
-    await page.fill('#confirm-reason-input', 'test cleanup');
+    // TEST_UID leads every crew r-sam is in, so no reason or mod review.
+    await expect(page.locator('#confirm-reason-wrap')).toBeHidden();
     await page.click('#confirm-ok-btn');
 
     await expect
