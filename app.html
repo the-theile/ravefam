@@ -3378,8 +3378,9 @@
   .ar-create small { display: block; margin-top: 2px; font-weight: 400; font-size: 0.7rem; color: var(--muted); }
   .ar-note { margin: 10px 0 4px; padding: 9px 11px; border-radius: 12px; font-size: 0.78rem; line-height: 1.45; color: var(--neon-cyan); background: rgba(var(--neon-cyan-rgb),0.06); border: 1px solid rgba(var(--neon-cyan-rgb),0.3); }
   .ar-note.warn { color: var(--amber); background: rgba(var(--amber-rgb),0.07); border-color: rgba(var(--amber-rgb),0.45); }
-  .ar-row { display: flex; gap: 10px; align-items: flex-end; }
-  .ar-row > .form-group { flex: 1; min-width: 0; }
+  .ar-row { display: flex; flex-wrap: wrap; gap: 0 10px; align-items: flex-end; }
+  .ar-row > .form-group { flex: 1 1 160px; min-width: 0; }
+  .ar-row input[type="date"] { -webkit-appearance: none; appearance: none; min-width: 0; width: 100%; }
   .ar-row > .form-group.ar-days { flex: 0 0 auto; }
   .ar-chips { display: flex; flex-wrap: wrap; gap: 6px; }
   .ar-chip { display: inline-flex; align-items: center; gap: 6px; padding: 7px 11px; border-radius: 99px; cursor: pointer; font: inherit; font-size: 0.78rem; font-weight: 700; color: var(--text); background: rgba(var(--white-rgb),0.03); border: 1px solid rgba(var(--white-rgb),0.14); }
@@ -11785,7 +11786,7 @@
 
   // App version shown in Settings — bump on every meaningful change and
   // keep in sync with the "version" field in package.json.
-  const APP_VERSION = '2.67.3';
+  const APP_VERSION = '2.67.4';
 
   // ===== SUPABASE INIT =====
   const SUPA_URL  = 'https://tvpgopciioqbqmjjjigh.supabase.co';
@@ -39021,6 +39022,11 @@
 
   function openAddRaveSheet(ctx = {}) {
     if (document.getElementById('rave-edit-overlay')?.classList.contains('open')) closeRaveEditor();
+    // The closed rave editor keeps its markup, and it sits earlier in the DOM
+    // with the same ids (fe-name, fe-date, fe-venue-picker, fe-loc-group…), so
+    // getElementById would hit it instead of this sheet. Drop it first.
+    const staleEditor = document.getElementById('rave-edit-modal');
+    if (staleEditor) staleEditor.innerHTML = '';
     _addRave = {
       raverId: ctx.raverId || null,
       source: ctx.source || 'other',
