@@ -5,9 +5,6 @@ const CACHE = 'ravefam-v13';
 // the first time someone actually opens the scanner.
 const PRECACHE = [
   '/',
-  // The iOS app opens /app (capacitor.config.json server.url); the installed
-  // web app opens /app.html, which Vercel's cleanUrls redirects to /app.
-  '/app',
   '/app.html',
   '/qrcode.min.js',
   // The app's first statement is supabase.createClient(): without this file
@@ -46,9 +43,17 @@ async function plainResponse(res) {
   return new Response(body, { status: res.status, statusText: res.statusText, headers: res.headers });
 }
 
+// The iOS app opens /app (capacitor.config.json server.url); the installed
+// web app opens /app.html, which Vercel's cleanUrls redirects to /app. /app
+// only exists behind cleanUrls (not on a plain static server), so it's cached
+// best-effort: one missing URL in addAll would fail the whole install.
+const PRECACHE_OPTIONAL = ['/app'];
+
 self.addEventListener('install', e => {
   e.waitUntil(
-    caches.open(CACHE).then(c => c.addAll(PRECACHE)).then(() => self.skipWaiting())
+    caches.open(CACHE)
+      .then(c => c.addAll(PRECACHE).then(() => Promise.all(PRECACHE_OPTIONAL.map(u => c.add(u).catch(() => {})))))
+      .then(() => self.skipWaiting())
   );
 });
 
