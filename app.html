@@ -11786,7 +11786,7 @@
 
   // App version shown in Settings — bump on every meaningful change and
   // keep in sync with the "version" field in package.json.
-  const APP_VERSION = '2.68.0';
+  const APP_VERSION = '2.69.0';
 
   // ===== SUPABASE INIT =====
   const SUPA_URL  = 'https://tvpgopciioqbqmjjjigh.supabase.co';
@@ -16074,6 +16074,14 @@
   }
 
   async function bootApp() {
+    // A crawling festival connection can hold the first load for up to
+    // SUPA_TIMEOUT_MS before it fails over to the snapshot; with no signal
+    // at all there's nothing to wait for. Show the saved crews, lineups and
+    // plans after a short grace; the live load replaces them when it lands.
+    const snapTimer = setTimeout(() => {
+      if (_loadAllDataEverOk || _showingOfflineSnapshot || !currentUser) return;
+      if (showOfflineSnapshot(currentUser.id)) { renderSquad(); renderCrews(); renderEvents(); }
+    }, navigator.onLine ? OFFLINE_SNAPSHOT_GRACE_MS : 0);
     try {
       await loadAllData();
       logAnalyticsEvent('return_within_7_days', {});
@@ -16082,6 +16090,7 @@
     } catch(err) {
       console.warn('DB load failed, starting fresh:', err);
     }
+    clearTimeout(snapTimer);
     // Process any pending claim token from a QR scan, or a crew invite link
     await processPendingClaim();
     await processPendingCrewJoin();
@@ -16229,9 +16238,11 @@
   // The last good load (crews, ravers, raves) is kept on the device so a cold
   // start with no signal shows the crew instead of an empty app. One account
   // per device: keyed to the user id, removed on sign-out (showAuthScreen,
-  // doLogout). Huddle messages, lineups and photos are not included.
+  // doLogout). Huddle messages and photos are not included; lineups, set
+  // times, picks and Rave Plans for upcoming raves ride in the rave pack below.
   const OFFLINE_SNAPSHOT_KEY = 'rf_offline_snapshot_v1';
   const OFFLINE_SNAPSHOT_MAX_AGE_MS = 21 * 24 * 60 * 60 * 1000;
+  const OFFLINE_SNAPSHOT_GRACE_MS = 3000;  // bootApp: slow first load → show the snapshot
   let _showingOfflineSnapshot = false;
   // Banner text while the snapshot is on screen ('' when showing live data).
   // initOfflineBanner reads it, so stale data stays flagged even when the
@@ -16252,6 +16263,7 @@
   }
   function clearOfflineSnapshot() {
     try { localStorage.removeItem(OFFLINE_SNAPSHOT_KEY); } catch { /* nothing stored */ }
+    clearOfflineRavePack();
     _showingOfflineSnapshot = false;
     _offlineSnapshotBanner = '';
     window.refreshOfflineBanner?.();
@@ -16262,12 +16274,156 @@
     if (!snap) return false;
     festivals.length = 0; squad.length = 0; crews.length = 0;
     festivals.push(...snap.festivals); squad.push(...snap.squad); crews.push(...snap.crews);
+    const hasPack = restoreOfflineRavePack(uid);
     _showingOfflineSnapshot = true;
     const when = new Date(snap.at).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
-    showToast(`No signal. Showing your crews as of ${when}; they'll update when you're back online.`);
-    _offlineSnapshotBanner = `📡 Showing saved crews from ${when}`;
+    showToast(hasPack
+      ? `No signal. Showing your crews, lineups and Rave Plans as of ${when}; they'll update when you're back online.`
+      : `No signal. Showing your crews as of ${when}; they'll update when you're back online.`);
+    _offlineSnapshotBanner = `📡 Showing saved crews${hasPack ? ' & lineups' : ''} from ${when}`;
     window.refreshOfflineBanner?.();
     return true;
+  }
+
+  // ── Offline rave pack ──
+  // What a raver reaches for at the gates, for raves they're going to (or
+  // eyeing) from a few days back to two months out: the lineup and set times,
+  // their 📋 picks, and each crew's Rave Plan (tasks, roles, set meetups).
+  // Refreshed after a good load at most every OFFLINE_PACK_TTL_MS, or sooner
+  // when their raves change. Same account rules as the snapshot above. The
+  // raves' Lineup Explorer pages are handed to sw.js so they open offline too.
+  const OFFLINE_PACK_KEY = 'rf_offline_rave_pack_v1';
+  const OFFLINE_PACK_TTL_MS = 30 * 60 * 1000;
+  const OFFLINE_PACK_MAX_RAVES = 8;
+  const OFFLINE_PACK_MAX_PLANS = 24;
+  let _offlinePackAt = 0;
+  let _offlinePackSig = '';
+  let _offlinePackRunning = false;
+  function readOfflineRavePack(uid) {
+    try {
+      const pack = JSON.parse(localStorage.getItem(OFFLINE_PACK_KEY) || 'null');
+      if (!pack || pack.v !== 1 || !uid || pack.uid !== uid) return null;
+      if (Date.now() - pack.at > OFFLINE_SNAPSHOT_MAX_AGE_MS) return null;
+      return pack;
+    } catch { return null; }
+  }
+  function writeOfflineRavePack(pack) {
+    try { localStorage.setItem(OFFLINE_PACK_KEY, JSON.stringify(pack)); return true; }
+    catch { return false; /* quota or blocked storage: the snapshot still covers crews */ }
+  }
+  function clearOfflineRavePack() {
+    try { localStorage.removeItem(OFFLINE_PACK_KEY); } catch { /* nothing stored */ }
+    _offlinePackAt = 0; _offlinePackSig = '';
+  }
+  // Upcoming (or just-started) raves you're going to or eyeing, soonest first.
+  function offlinePackFestivals() {
+    const me = squad.find(r => r.isYou);
+    if (!me) return [];
+    const mine = new Set([...(me.festIds || []), ...(me.interestedFestIds || [])].map(String));
+    const now = Date.now(), DAY = 24 * 60 * 60 * 1000;
+    return festivals
+      .filter(f => mine.has(String(f.id)) && !f.archived)
+      .map(f => ({ f, t: festDate(f)?.getTime() }))
+      .filter(x => x.t && x.t + (Math.max(1, x.f.days || 1) + 1) * DAY > now && x.t - now < 60 * DAY)
+      .sort((a, b) => a.t - b.t)
+      .slice(0, OFFLINE_PACK_MAX_RAVES)
+      .map(x => x.f);
+  }
+  // Called after every good load; does real work only when it's due.
+  async function refreshOfflineRavePack(uid) {
+    if (_offlinePackRunning || !navigator.onLine) return;
+    const fests = offlinePackFestivals();
+    const ids = fests.map(f => f.id);
+    const sig = ids.map(String).sort().join(',') + '|' + crews.map(c => c.id).sort().join(',');
+    if (sig === _offlinePackSig && Date.now() - _offlinePackAt < OFFLINE_PACK_TTL_MS) return;
+    _offlinePackRunning = true;
+    try {
+      cacheExplorerPagesOffline(fests);
+      if (!ids.length) { clearOfflineRavePack(); _offlinePackSig = sig; _offlinePackAt = Date.now(); return; }
+      // Lineups and picks come from the catalog loads already in flight.
+      await _postfestDataReady;
+      const crewIds = new Set(crews.map(c => String(c.id)));
+      const [st, gp, sm] = await Promise.all([
+        sb.from('artist_festival_appearances').select('artist_id,festival_id,start_at,end_at,stage,night').in('festival_id', ids),
+        sb.from('game_plans').select('*').in('festival_id', ids),
+        sb.from('set_meetups').select('*').in('festival_id', ids),
+      ]);
+      if (st.error || gp.error || sm.error) throw (st.error || gp.error || sm.error);
+      const plans = (gp.data || []).filter(p => crewIds.has(String(p.crew_id))).slice(0, OFFLINE_PACK_MAX_PLANS);
+      const items = plans.length
+        ? await sb.from('game_plan_items').select('*').in('game_plan_id', plans.map(p => p.id))
+            .is('deleted_at', null).order('created_at', { ascending: true })
+        : { data: [] };
+      if (items.error) throw items.error;
+      if (!currentUser || currentUser.id !== uid) return;  // signed out meanwhile
+
+      const fidSet = new Set(ids.map(String));
+      const setTimes = {};
+      (st.data || []).forEach(r => { (setTimes[String(r.festival_id)] ||= []).push(r); });
+      // A catalog load that failed this time leaves its list empty: keep the
+      // last pack's copy rather than saving an empty lineup over it.
+      const prev = readOfflineRavePack(uid);
+      const appearances = artistAppearances.length
+        ? artistAppearances.filter(a => fidSet.has(String(a.festival_id)))
+        : (prev?.appearances || []).filter(a => fidSet.has(String(a.festival_id)));
+      const artistIds = new Set(appearances.map(a => String(a.artist_id)));
+      const gamePlansByKey = {};
+      plans.forEach(p => {
+        gamePlansByKey[`${p.crew_id}|${p.festival_id}`] = {
+          gp: p,
+          items: (items.data || []).filter(i => String(i.game_plan_id) === String(p.id)),
+          meetups: (sm.data || []).filter(m => String(m.crew_id) === String(p.crew_id) && String(m.festival_id) === String(p.festival_id)),
+        };
+      });
+      writeOfflineRavePack({
+        v: 1, uid, at: Date.now(), festivalIds: ids,
+        artists: (artists.length ? artists : prev?.artists || []).filter(a => artistIds.has(String(a.id))),
+        appearances,
+        plans: (raverArtistPlans.length ? raverArtistPlans : prev?.plans || []).filter(p => fidSet.has(String(p.festival_id))),
+        setTimes,
+        gamePlans: gamePlansByKey,
+      });
+      _offlinePackSig = sig; _offlinePackAt = Date.now();
+    } catch (err) {
+      reportBackgroundFailure('refreshOfflineRavePack')(err);
+    } finally {
+      _offlinePackRunning = false;
+    }
+  }
+  // Fills in what the catalog loads couldn't fetch. Live data always wins: a
+  // list that already loaded this session is left alone.
+  function restoreOfflineRavePack(uid) {
+    const pack = readOfflineRavePack(uid);
+    if (!pack) return false;
+    if (!artists.length) artists = pack.artists || [];
+    if (!artistAppearances.length) artistAppearances = pack.appearances || [];
+    if (!raverArtistPlans.length) raverArtistPlans = pack.plans || [];
+    Object.entries(pack.setTimes || {}).forEach(([fid, rows]) => { if (!_festSetTimes[fid]) _festSetTimes[fid] = rows; });
+    return true;
+  }
+  // The saved Rave Plan for one crew + rave, or null.
+  function offlineGamePlan(crewId, festivalId) {
+    return readOfflineRavePack(currentUser?.id)?.gamePlans?.[`${crewId}|${festivalId}`] || null;
+  }
+  // Keeps the pack's copy of a Rave Plan current after it loads live, so edits
+  // made since the last pack refresh are what shows offline.
+  function saveOfflineGamePlan(crewId, festivalId, entry) {
+    const pack = readOfflineRavePack(currentUser?.id);
+    if (!pack || !(pack.festivalIds || []).some(id => String(id) === String(festivalId))) return;
+    pack.gamePlans = { ...(pack.gamePlans || {}), [`${crewId}|${festivalId}`]: entry };
+    writeOfflineRavePack(pack);
+  }
+  // Lineup Explorer pages (set times, On deck, your saved schedule) for these
+  // raves, kept by sw.js. No worker (first visit, or an older iOS build):
+  // nothing to do.
+  let _explorerPagesCached = '';
+  function cacheExplorerPagesOffline(fests) {
+    const sw = navigator.serviceWorker?.controller;
+    const urls = [...new Set(fests.map(getLineupExplorerUrl).filter(Boolean))];
+    const key = urls.join(',');
+    if (!sw || !urls.length || key === _explorerPagesCached) return;
+    _explorerPagesCached = key;
+    sw.postMessage({ type: 'rf-cache-urls', urls: [...urls.slice(0, 8), '/lineup-explorer/lineup-common.js', '/lineup-explorer/lineup-common.css'] });
   }
 
   function loadAllDataFailed(err) {
@@ -16564,6 +16720,7 @@
     _loadRetryDelay = 4000;
     clearTimeout(_loadRetryTimer);
     saveOfflineSnapshot(uid);
+    refreshOfflineRavePack(uid);  // non-blocking, throttled
 
     // Load community genre pool (non-blocking)
     dbLoadCommunityGenres().catch(reportBackgroundFailure('dbLoadCommunityGenres'));
@@ -28196,8 +28353,9 @@
   async function dbLoadGamePlanItems(gamePlanId) {
     const { data, error } = await sb.from('game_plan_items')
       .select('*').eq('game_plan_id', gamePlanId).is('deleted_at', null).order('created_at', { ascending: true });
-    if (error) { console.error('game plan items load error', error); gamePlanItems = []; return; }
+    if (error) { console.error('game plan items load error', error); gamePlanItems = []; return false; }
     gamePlanItems = data || [];
+    return true;
   }
 
   async function dbDeleteGamePlanItem(itemId, crewId, reason = null) {
@@ -28672,11 +28830,24 @@
     const gp = await dbGetOrCreateGamePlan(crewId, festivalId);
     gamePlanItems = [];
     setMeetups = [];
-    await Promise.all([
-      gp ? dbLoadGamePlanItems(gp.id) : null,
+    const [itemsOk, meetupsOk] = await Promise.all([
+      gp ? dbLoadGamePlanItems(gp.id) : false,
       dbLoadSetMeetups(crewId, festivalId),
       loadFestSetTimes(festivalId)
     ]);
+    if (gp && itemsOk && meetupsOk) {
+      saveOfflineGamePlan(crewId, festivalId, { gp, items: gamePlanItems, meetups: setMeetups });
+      return;
+    }
+    // No signal: show the copy saved in the offline rave pack, if any.
+    const saved = offlineGamePlan(crewId, festivalId);
+    if (!saved) return;
+    if (!gp && saved.gp) {
+      const idx = gamePlans.findIndex(p => p.id === saved.gp.id);
+      if (idx >= 0) gamePlans[idx] = saved.gp; else gamePlans.push(saved.gp);
+    }
+    if (!itemsOk) gamePlanItems = saved.items || [];
+    if (!meetupsOk) setMeetups = saved.meetups || [];
   }
 
   async function switchGamePlanFestival(crewId, festivalId) {
@@ -29620,8 +29791,9 @@
   async function dbLoadSetMeetups(crewId, festivalId) {
     const { data, error } = await sb.from('set_meetups')
       .select('*').eq('crew_id', crewId).eq('festival_id', festivalId);
-    if (error) { console.error('set meetups load error', error); setMeetups = []; return; }
+    if (error) { console.error('set meetups load error', error); setMeetups = []; return false; }
     setMeetups = data || [];
+    return true;
   }
 
   async function dbSaveSetMeetup(crewId, festivalId, artistId, spot, meetAt) {
@@ -29948,7 +30120,8 @@
   async function loadFestSetTimes(festivalId) {
     const { data, error } = await sb.from('artist_festival_appearances')
       .select('artist_id,start_at,end_at,stage,night').eq('festival_id', festivalId);
-    if (error) { console.error('set times load error', error); return null; }
+    // No signal: keep whatever this session or the offline rave pack has.
+    if (error) { console.error('set times load error', error); return _festSetTimes[String(festivalId)] || null; }
     return (_festSetTimes[String(festivalId)] = data || []);
   }
 

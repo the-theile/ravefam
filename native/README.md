@@ -59,6 +59,15 @@ The App Store version is `APP_VERSION` at build time, so released versions skip 
 ### Next iOS release
 Each native PR adds a line here; **After release** holds web changes that wait on it.
 
+- Works with no signal: App-Bound Domains (`WKAppBoundDomains` in Info.plist for myravefam.com,
+  www.myravefam.com and challenges.cloudflare.com for the sign-in check, plus
+  `ios.limitsNavigationsToAppBoundDomains` in `capacitor.config.json`). WKWebView only runs a service
+  worker for app-bound domains, so until this build the app kept nothing on the phone: at a rave with
+  no signal it opened to a dark screen or the No signal page. With it, `sw.js` keeps the app and the
+  Lineup Explorer pages, and the app's offline snapshot and rave pack fill in crews, lineups and Rave Plans.
+  - Test on TestFlight before submitting: sign in (Turnstile check), push, share sheet, the countdown
+    widget, Lineup Explorer in-app, and an external link (Instagram, tickets) still opening in Safari.
+    Then open the app once with signal, switch on airplane mode, force-quit and reopen.
 - Countdown widget (large): a pinned crew lists that crew's own upcoming raves instead of padding with other crews
 - Lineup Explorer and other myravefam.com pages stay in the app's webview (`server.allowNavigation`) (#387)
 - Edge swipe-back on pages outside `/app` (#386, #387)
