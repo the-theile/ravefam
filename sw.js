@@ -1,4 +1,4 @@
-const CACHE = 'ravefam-v12';
+const CACHE = 'ravefam-v13';
 // jsQR is no longer precached — the app fetches it on demand, and only on
 // browsers without BarcodeDetector, so precaching it cost every install ~250KB
 // for a decoder most never use. The cache-first handler below still stores it
@@ -29,10 +29,31 @@ const PRECACHE = [
 // A festival connection is often "up" but crawling; without a limit the cached
 // app is never reached and the loader spins.
 const HTML_TIMEOUT_MS = 4000;
+// Same idea for the Google Fonts stylesheet the Lineup Explorer pages link in
+// <head>: it blocks the first paint, so a crawling connection left the page
+// blank. After this long the page draws with the cached (or system) fonts.
+const FONT_CSS_TIMEOUT_MS = 3000;
+
+// A copy stored from a followed redirect (/app.html -> /app above) is marked
+// redirected, and browsers refuse such a response for a page load: the app
+// opened to a blank error instead of the cached copy. Serve its body plain.
+async function plainResponse(res) {
+  if (!res || !res.redirected) return res;
+  const body = await res.blob();
+  return new Response(body, { status: res.status, statusText: res.statusText, headers: res.headers });
+}
+
+// The iOS app opens /app (capacitor.config.json server.url); the installed
+// web app opens /app.html, which Vercel's cleanUrls redirects to /app. /app
+// only exists behind cleanUrls (not on a plain static server), so it's cached
+// best-effort: one missing URL in addAll would fail the whole install.
+const PRECACHE_OPTIONAL = ['/app'];
 
 self.addEventListener('install', e => {
   e.waitUntil(
-    caches.open(CACHE).then(c => c.addAll(PRECACHE)).then(() => self.skipWaiting())
+    caches.open(CACHE)
+      .then(c => c.addAll(PRECACHE).then(() => Promise.all(PRECACHE_OPTIONAL.map(u => c.add(u).catch(() => {})))))
+      .then(() => self.skipWaiting())
   );
 });
 
@@ -88,9 +109,32 @@ function isPassthrough(url) {
   return PASSTHROUGH_HOSTS.some(h => host === h || host.endsWith('.' + h));
 }
 
+function isGoogleFontCSS(url) {
+  try { return new URL(url).hostname === 'fonts.googleapis.com'; } catch (e) { return false; }
+}
+
 self.addEventListener('fetch', e => {
   const req = e.request;
   const url = req.url;
+  if (req.method === 'GET' && isGoogleFontCSS(url)) {
+    const net = fetch(req).then(res => {
+      // A plain <link> fetches it no-cors, so a good answer is opaque.
+      if (res && (res.ok || res.type === 'opaque')) {
+        const clone = res.clone();
+        caches.open(CACHE).then(c => c.put(req, clone));
+      }
+      return res;
+    });
+    e.respondWith((async () => {
+      let first = null;
+      try {
+        first = await Promise.race([net, new Promise(resolve => setTimeout(() => resolve(null), FONT_CSS_TIMEOUT_MS))]);
+      } catch (err) { /* offline */ }
+      return first || (await caches.match(req)) || new Response('', { headers: { 'Content-Type': 'text/css' } });
+    })());
+    e.waitUntil(net.catch(() => {}));
+    return;
+  }
   if (isPassthrough(url)) return;
   if (req.method !== 'GET') return;
 
@@ -106,13 +150,16 @@ self.addEventListener('fetch', e => {
       }
       return res;
     });
-    const cachedCopy = async () =>
+    const cachedCopy = async () => plainResponse(
       (await caches.match(req)) ||
       // A Lineup Explorer page opened from a reminder (?view=now) or with any
       // other query string still has its plain copy cached.
       (isExplorer(url) && await caches.match(req, { ignoreSearch: true })) ||
+      // An app page with a query string (?rave=…, ?crew=…, ?join=…) opens the
+      // cached app, which reads the query itself.
+      (await caches.match('/app')) ||
       (await caches.match('/app.html')) ||
-      (await caches.match('/'));
+      (await caches.match('/')));
     e.respondWith((async () => {
       try {
         const slow = new Promise(resolve => setTimeout(() => resolve(null), HTML_TIMEOUT_MS));

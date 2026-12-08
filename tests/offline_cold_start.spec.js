@@ -34,7 +34,7 @@ test('saved crews stay flagged by a banner until a live load replaces them', asy
   const banner = page.locator('#offline-banner');
   // Shown even though the browser counts itself as online, and not dismissable.
   await expect(banner).toHaveClass(/visible/);
-  await expect(banner).toContainText('Showing saved crews from');
+  await expect(banner).toContainText(/Showing saved crews( & lineups)? from/);
   await expect(page.locator('#offline-banner-close')).toBeHidden();
 
   await page.evaluate(() => { window.__stubOffline = false; window.dispatchEvent(new Event('online')); });
