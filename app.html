@@ -5307,6 +5307,18 @@
   .hd-actrun-head { border: 0; font-family: inherit; }
   .hd-actrun-list { display: flex; flex-direction: column; align-items: center; width: 100%; }
   .hd-actrun-list[hidden] { display: none; }
+  /* A new poll as its own card in the stream (see huddlePollCardHTML): stands
+     out like a meetup pin, and you vote right there. */
+  .hd-poll {
+    display: flex; flex-direction: column; gap: 8px; width: 340px; max-width: 100%; margin: 4px auto 10px;
+    padding: 12px 14px; border-radius: 12px; text-align: left;
+    border: 1px solid rgba(var(--neon-cyan-rgb),0.4); background: rgba(var(--neon-cyan-rgb),0.06);
+  }
+  .hd-poll-live { border-color: var(--neon-cyan); box-shadow: 0 0 16px -4px rgba(var(--neon-cyan-rgb),0.55); }
+  .hd-poll-head { font-family: var(--hd-mono); font-weight: 600; font-size: 0.72rem; color: var(--neon-cyan); text-transform: uppercase; letter-spacing: 0.04em; }
+  .hd-poll-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 0.72rem; color: var(--muted); }
+  .hd-poll-open { background: none; border: 0; padding: 0 2px; min-height: 32px; font: inherit; font-weight: 700; color: var(--neon-cyan); cursor: pointer; white-space: nowrap; }
+  .hd-poll-open:hover, .hd-poll-open:focus-visible { text-decoration: underline; outline: none; }
 
   /* ── Message groups ──
      A run of consecutive messages from one sender shares a single avatar and
@@ -11024,6 +11036,13 @@
           </div>
           <button class="poll-anon-toggle" id="rave-check-push-settings-toggle" onclick="toggleRaveCheckPush(this)"></button>
         </div>
+        <div class="poll-setting-row">
+          <div>
+            <div class="poll-setting-label">🗳️ Crew polls</div>
+            <div class="poll-setting-hint">When a crewmate starts a poll</div>
+          </div>
+          <button class="poll-anon-toggle" id="poll-push-settings-toggle" onclick="togglePollPush(this)"></button>
+        </div>
       </div>
       <div class="settings-sec">From RaveFAM</div>
       <div class="poll-modal-settings">
@@ -11786,7 +11805,7 @@
 
   // App version shown in Settings — bump on every meaningful change and
   // keep in sync with the "version" field in package.json.
-  const APP_VERSION = '2.69.0';
+  const APP_VERSION = '2.70.0';
 
   // ===== SUPABASE INIT =====
   const SUPA_URL  = 'https://tvpgopciioqbqmjjjigh.supabase.co';
@@ -12896,7 +12915,7 @@
   async function enableAllNativePushTypes() {
     if (!currentUser) return;
     await Promise.all([
-      sb.from('email_preferences').update({ beacon_push_opt_in: true, mention_push_opt_in: true, rave_check_push_opt_in: true }).eq('user_id', currentUser.id),
+      sb.from('email_preferences').update({ beacon_push_opt_in: true, mention_push_opt_in: true, rave_check_push_opt_in: true, poll_push_opt_in: true }).eq('user_id', currentUser.id),
       sb.from('alert_preferences').upsert(
         LINEUP_ALERT_TYPES.map(type => ({ user_id: currentUser.id, type, enabled: true, updated_at: new Date().toISOString() })),
         { onConflict: 'user_id,type' }),
@@ -25410,6 +25429,7 @@
     const crew = getCrew(crewId);
     if (!crew || !currentUser) { showToast('Sign in to join the Huddle'); return; }
     _huddleActiveCrewId = crewId;
+    Object.keys(_huddlePolls).forEach(k => delete _huddlePolls[k]);
     openHuddleScreen();
     const stream = document.getElementById('hd-stream');
     if (stream) stream.innerHTML = `<div class="es-block"><div class="es-icon">🕊️</div><div class="es-headline">Tuning in…</div></div>`;
@@ -26365,9 +26385,9 @@
   // One activity line; tappable when it carries a link (see
   // openHuddleActivityLink). Reacts and replies like a message: ＋ and ⋯
   // (Reply / Mark unread) on hover or long-press, chips underneath.
-  function huddleSystemRowHTML(m) {
+  function huddleSystemRowHTML(m, cardHTML = null) {
     const link = m.link && typeof m.link === 'object' && m.link.k ? m.link : null;
-    const note = link
+    const note = cardHTML ? cardHTML : link
       ? `<div class="huddle-system-row is-link" role="link" tabindex="0" data-link="${escHtml(JSON.stringify(link))}" onclick="openHuddleActivityLink(this)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openHuddleActivityLink(this);}">${escHtml(m.body || '')} <span class="huddle-system-go" aria-hidden="true">›</span></div>`
       : `<div class="huddle-system-row">${escHtml(m.body || '')}</div>`;
     const chips = huddleReactionChipsHTML(m);
@@ -26408,6 +26428,78 @@
     if (list) list.hidden = !open;
   }
 
+  // ── Poll cards ──
+  // A "started a poll" activity line renders as the poll itself, standing on
+  // its own (never folded into "N crew updates"), so crewmates vote right in
+  // the chat. crewPolls only holds the open crew page's list, so the Huddle
+  // keeps its own cache by poll id: { poll, votes } or { missing: true }.
+  // Cleared on openHuddle so reopening shows fresh tallies.
+  const _huddlePolls = {};
+  let _huddlePollsLoading = false;
+
+  function huddlePollLinkId(m) {
+    const l = m && m.link;
+    return (m.kind === 'system' && l && l.k === 'tile' && l.feature === 'poll' && l.id) ? String(l.id) : null;
+  }
+
+  async function loadHuddlePolls(ids) {
+    const want = [...new Set(ids)].filter(id => !_huddlePolls[id]);
+    if (!want.length || _huddlePollsLoading) return;
+    _huddlePollsLoading = true;
+    try {
+      const [{ data: polls }, { data: votes }] = await Promise.all([
+        sb.from('crew_polls').select('*').in('id', want).is('deleted_at', null),
+        sb.from('crew_poll_votes').select('*').in('poll_id', want),
+      ]);
+      // Deleted (or unreadable) polls fall back to the plain activity line.
+      want.forEach(id => { _huddlePolls[id] = { missing: true }; });
+      (polls || []).forEach(p => { _huddlePolls[String(p.id)] = { poll: p, votes: [] }; });
+      (votes || []).forEach(v => { const e = _huddlePolls[String(v.poll_id)]; if (e && e.poll) e.votes.push(v); });
+    } catch (e) {
+      console.warn('huddle polls load failed', e);
+      want.forEach(id => { if (!_huddlePolls[id]) _huddlePolls[id] = { missing: true }; });
+    } finally {
+      _huddlePollsLoading = false;
+    }
+    renderHuddleUI();
+  }
+
+  function huddlePollCardHTML(m) {
+    const entry = _huddlePolls[huddlePollLinkId(m)];
+    if (entry && entry.missing) return huddleSystemRowHTML(m);
+    const head = `<div class="hd-poll-head">🗳️ Poll · ${escHtml(huddleSenderName(m.sender_id))}</div>`;
+    const linkAttr = escHtml(JSON.stringify(m.link));
+    if (!entry) {
+      return huddleSystemRowHTML(m, `<div class="hd-poll">${head}<div class="poll-question">${escHtml(m.body || '')}</div><div class="text-hint-xs">Loading the poll…</div></div>`);
+    }
+    const { poll, votes } = entry;
+    if (isBlockedUser(poll.created_by)) return '';
+    const uid = currentUser?.id;
+    const myVote = votes.find(v => v.voter_user_id === uid);
+    const open = pollIsOpen(poll);
+    const pickMany = poll.poll_type === 'pick_many';
+    let ui = '';
+    if (open && uid && !myVote && !pickMany) ui = buildPollVoteUI(poll, escJsAttr(poll.id), escJsAttr(poll.crew_id), { compact: true });
+    else if (myVote || !open) ui = buildPollResultsUI(poll, votes, myVote, uid);
+    const timeLeft = pollTimeLeft(poll.expires_at);
+    const status = poll.is_locked ? '🔒 Locked' : (timeLeft || '');
+    // Crew votes need the full ballot (draft picks, lineup link), so they open the tile.
+    const cta = pickMany && open && !myVote ? '🗳️ Open the ballot' : 'Open in Polls';
+    return huddleSystemRowHTML(m, `
+      <div class="hd-poll${open && !myVote ? ' hd-poll-live' : ''}">
+        ${head}
+        <div class="poll-question">${escHtml(poll.question || '')}</div>
+        ${ui}
+        <div class="hd-poll-foot">
+          <span>${[
+            (myVote || !open) ? '' : `${votes.length} vote${votes.length === 1 ? '' : 's'}`,  // the results block already counts
+            escHtml(status), poll.is_anonymous ? '🕶️ anonymous' : '',
+          ].filter(Boolean).join(' · ')}</span>
+          <button type="button" class="hd-poll-open" data-link="${linkAttr}" onclick="openHuddleActivityLink(this)">${cta} ›</button>
+        </div>
+      </div>`);
+  }
+
   // Builds the whole stream: day separators, the unread divider, and sender
   // groups (one avatar + one name label per run, timestamp on the last row).
   function huddleStreamHTML(crew) {
@@ -26416,6 +26508,8 @@
       .slice()
       .sort((a, b) => huddleTimeOf(a) - huddleTimeOf(b));
     if (!msgs.length) return huddleEmptyStateHTML();
+    const pollIds = msgs.map(huddlePollLinkId).filter(Boolean);
+    if (pollIds.some(id => !_huddlePolls[id])) loadHuddlePolls(pollIds);
 
     const me = currentUser?.id;
     let html = _huddleHasMore
@@ -26454,7 +26548,7 @@
     const flushSys = () => {
       if (!sysRun.length) return;
       if (sysRun.length < HUDDLE_ACTIVITY_RUN_MIN) {
-        html += sysRun.map(huddleSystemRowHTML).join('');
+        html += sysRun.map(m => huddleSystemRowHTML(m)).join('');
       } else {
         const key = String(sysRun[0].id);
         const open = _huddleOpenActivityRuns.has(key);
@@ -26462,7 +26556,7 @@
         html += `
           <div class="hd-actrun">
             <button type="button" class="huddle-system-row is-link hd-actrun-head" data-run="${escHtml(key)}" aria-expanded="${open}" onclick="toggleHuddleActivityRun(this)">${escHtml(icons)} ${sysRun.length} crew updates <span class="huddle-system-go" aria-hidden="true">${open ? '▴' : '▾'}</span></button>
-            <div class="hd-actrun-list"${open ? '' : ' hidden'}>${sysRun.map(huddleSystemRowHTML).join('')}</div>
+            <div class="hd-actrun-list"${open ? '' : ' hidden'}>${sysRun.map(m => huddleSystemRowHTML(m)).join('')}</div>
           </div>`;
       }
       sysRun = [];
@@ -26482,6 +26576,11 @@
         const capped = _huddleHasMore && huddleTimeOf(msgs[0]) > new Date(_huddleUnreadAnchorAt).getTime();
         html += `<div class="hd-unread" id="hd-unread-divider"><span>${capped ? 'New messages · more above' : 'New messages'}</span></div>`;
         unreadDrawn = true;
+      }
+      if (m.kind === 'system' && huddlePollLinkId(m)) {
+        flushAll();
+        html += huddlePollCardHTML(m);
+        return;
       }
       if (m.kind === 'system') {
         flush();
@@ -31738,7 +31837,7 @@
       </div>`;
   }
 
-  function buildPollVoteUI(poll, escId, escCrewId) {
+  function buildPollVoteUI(poll, escId, escCrewId, { compact = false } = {}) {
     if (poll.poll_type === 'pick_many') {
       const picked = pickManyDraft[poll.id] || [];
       const max = poll.max_picks || 3;
@@ -31776,9 +31875,9 @@
           <button class="poll-yesno-btn"
             data-poll-id="${escId}" data-crew-id="${escCrewId}" data-value="no"
             onclick="castVote(this.dataset.pollId, this.dataset.crewId, this.dataset.value)">❌ No</button>
-        </div>
+        </div>${compact ? '' : `
         <div class="text-hint" style="margin:2px 0 4px;">or send a vibe:</div>
-        <div class="poll-vibe-options">${vibeEmojis}</div>`;
+        <div class="poll-vibe-options">${vibeEmojis}</div>`}`;
     }
     if (poll.poll_type === 'rating') {
       const stars = [1,2,3,4,5].map(n => `
@@ -31895,12 +31994,15 @@
   }
 
   async function castVote(pollId, crewId, voteValue) {
-    const poll = crewPolls.find(p => p.id === pollId);
+    const hp = _huddlePolls[pollId];
+    const poll = crewPolls.find(p => p.id === pollId) || hp?.poll;
     if (!poll || !pollIsOpen(poll) || !currentUser) return;
-    const existing = (crewPollVotes[pollId] || []).find(v => v.voter_user_id === currentUser.id);
+    const existing = [...(crewPollVotes[pollId] || []), ...(hp?.votes || [])].find(v => v.voter_user_id === currentUser.id);
     if (existing) { showToast('You\'ve already voted on this one 👀'); return; }
     hapticImpact('MEDIUM');
-    await dbVotePoll(pollId, String(voteValue));
+    const vote = await dbVotePoll(pollId, String(voteValue));
+    // Voted from the Huddle card: show the tally there right away.
+    if (vote && hp?.poll) { hp.votes.push(vote); renderHuddleUI(); }
     rerenderPolls(crewId);
     checkAndAwardBadges(crewId);
     markCrewQuest('vote', crewId);
@@ -44118,6 +44220,27 @@
     }
   }
 
+  async function togglePollPush(btn) {
+    if (!currentUser) return;
+    const enabling = !btn.classList.contains('on');
+    btn.disabled = true;
+    try {
+      if (enabling) await ensurePushSubscription();
+      const { error } = await sb.from('email_preferences')
+        .update({ poll_push_opt_in: enabling }).eq('user_id', currentUser.id);
+      if (error) throw error;
+      btn.classList.toggle('on', enabling);
+      showToast(enabling ? 'Poll notifications on' : 'Poll notifications off');
+    } catch (err) {
+      // ensurePushSubscription already toasts the specific reason it failed.
+      if (!err?.message?.includes('unsupported') && !err?.message?.includes('permission_denied')) {
+        console.warn('poll push toggle failed', err);
+      }
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
   // ===== Going Options bottom sheet =====
   // Replaces a bare toggle on the Rave card / list row: tapping Going always
   // opens this sheet — to set a ticket type up front (before you're even
@@ -44970,10 +45093,12 @@
     const pushToggle = document.getElementById('push-settings-toggle');
     const mentionToggle = document.getElementById('mention-push-settings-toggle');
     const raveCheckToggle = document.getElementById('rave-check-push-settings-toggle');
+    const pollPushToggle = document.getElementById('poll-push-settings-toggle');
     const wirePushToggle = document.getElementById('wire-push-settings-toggle');
     pushToggle.classList.remove('on');
     mentionToggle.classList.remove('on');
     raveCheckToggle.classList.remove('on');
+    pollPushToggle.classList.remove('on');
     wirePushToggle.classList.remove('on');
     renderHomeSceneSetting();
     document.getElementById('tips-settings-toggle').classList.toggle('on', _guidance?.help_level !== 'pro');
@@ -44991,12 +45116,13 @@
         const { receive } = await nativePushPlugin().checkPermissions();
         if (receive === 'granted' && currentUser) {
           const { data: prefs } = await sb.from('email_preferences')
-            .select('beacon_push_opt_in, mention_push_opt_in, rave_check_push_opt_in, wire_push_opt_in').eq('user_id', currentUser.id).maybeSingle();
+            .select('beacon_push_opt_in, mention_push_opt_in, rave_check_push_opt_in, poll_push_opt_in, wire_push_opt_in').eq('user_id', currentUser.id).maybeSingle();
           pushToggle.classList.toggle('on', !!prefs?.beacon_push_opt_in);
           mentionToggle.classList.toggle('on', !!prefs?.mention_push_opt_in);
           wirePushToggle.classList.toggle('on', !!prefs?.wire_push_opt_in);  // opt-in, off by default
-          // Rave checks default on (no row counts as on, same as the server).
+          // Rave checks and polls default on (no row counts as on, same as the server).
           raveCheckToggle.classList.toggle('on', prefs?.rave_check_push_opt_in !== false);
+          pollPushToggle.classList.toggle('on', prefs?.poll_push_opt_in !== false);
         }
       } catch (e) { console.warn('native push toggle state check failed', e); }
     } else if ('serviceWorker' in navigator && 'PushManager' in window) {
@@ -45008,10 +45134,11 @@
         // the flag alone would show "on" for a device that can't be reached.
         if (sub && currentUser) {
           const { data: prefs } = await sb.from('email_preferences')
-            .select('mention_push_opt_in, rave_check_push_opt_in, wire_push_opt_in').eq('user_id', currentUser.id).maybeSingle();
+            .select('mention_push_opt_in, rave_check_push_opt_in, poll_push_opt_in, wire_push_opt_in').eq('user_id', currentUser.id).maybeSingle();
           mentionToggle.classList.toggle('on', !!prefs?.mention_push_opt_in);
           wirePushToggle.classList.toggle('on', !!prefs?.wire_push_opt_in);
           raveCheckToggle.classList.toggle('on', prefs?.rave_check_push_opt_in !== false);
+          pollPushToggle.classList.toggle('on', prefs?.poll_push_opt_in !== false);
         }
       } catch (e) { console.warn('push toggle state check failed', e); }
     }
@@ -47096,6 +47223,7 @@
     if (t.startsWith('mod_')) return 'safety';
     if (t === 'vendor_spotted') return 'vendor';
     if (t === 'share_referral') return 'crew'; // a friend joined from your picks: people, not the rave
+    if (t === 'crew_poll') return 'crew';      // links to the Huddle, but it's crew business, not a mention
     const links = notifLinkTargets(n);
     if (links.some(l => l.k === 'huddle')) return 'mention';
     if (t.startsWith('festival_') || n.entityType === 'rave') return 'rave';
