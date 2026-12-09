@@ -335,6 +335,47 @@ test.describe('huddle chat · activity lines', () => {
     await expect(page.locator('#crew-feature-panel-poll')).toBeVisible();
   });
 
+  test('a new poll stands out as its own card, outside activity runs, and you vote right there', async ({ page }) => {
+    const errors = collectPageErrors(page);
+    const data = seedWithChat();
+    const sys = (id, body, m, link) => ({ id, room_id: 'room-main', crew_id: 'c1', sender_id: 'kai-uid', kind: 'system', body, ...(link ? { link } : {}), reactions: {}, created_at: minsAgo(m), deleted_at: null, mentions: [] });
+    data.crew_polls = [{ id: 'poll-x', crew_id: 'c1', created_by: 'kai-uid', question: 'Camp or hotel?', poll_type: 'yes_no', options: [], is_anonymous: false, expires_at: null, is_locked: false, is_pinned: false, reactions: {}, created_at: minsAgo(3), deleted_at: null }];
+    data.crew_poll_votes = [{ id: 'v-sam', poll_id: 'poll-x', voter_user_id: 'sam-uid', vote_value: 'no', created_at: minsAgo(2) }];
+    data.huddle_messages = data.huddle_messages.concat([
+      sys('s1', '🎪 Kai is going to Hulaween!', 4),
+      sys('s2', '🗳️ Kai started a poll: “Camp or hotel?”', 3, { k: 'tile', feature: 'poll', id: 'poll-x' }),
+      sys('s3', '📌 Kai pinned Tomorrowland to the Dream Board', 2),
+      sys('s4', '👋 Sam joined the crew', 1),
+    ]);
+    await openChat(page, data);
+
+    const card = page.locator('.hd-poll');
+    await expect(card).toHaveCount(1);
+    await expect(card).toContainText('Camp or hotel?');
+    await expect(card).toHaveClass(/hd-poll-live/);
+    // Never folded into a "crew updates" run; the lines around it stay plain.
+    await expect(page.locator('.hd-actrun')).toHaveCount(0);
+    // Compact in the chat: Yes/No without the vibe grid.
+    await expect(card.locator('.poll-vibe-emoji-btn')).toHaveCount(0);
+
+    await card.locator('.poll-yesno-btn', { hasText: 'Yes' }).click();
+    await expect(card.locator('.poll-result-row')).toHaveCount(2);
+    await expect(card).toContainText('2 votes');
+    await expect(card).not.toHaveClass(/hd-poll-live/);
+    expect(errors).toEqual([]);
+  });
+
+  test('a deleted poll falls back to the plain activity line', async ({ page }) => {
+    const data = seedWithChat();
+    data.crew_polls = [];
+    data.huddle_messages = data.huddle_messages.concat([
+      { id: 'sys-gone', room_id: 'room-main', crew_id: 'c1', sender_id: 'kai-uid', kind: 'system', body: '🗳️ Kai started a poll: “Gone?”', link: { k: 'tile', feature: 'poll', id: 'poll-gone' }, reactions: {}, created_at: minsAgo(2), deleted_at: null, mentions: [] },
+    ]);
+    await openChat(page, data);
+    await expect(page.locator('.huddle-system-row.is-link', { hasText: 'started a poll' })).toBeVisible();
+    await expect(page.locator('.hd-poll')).toHaveCount(0);
+  });
+
   test('three or more activity lines in a row collapse into one expandable card', async ({ page }) => {
     const data = seedWithChat();
     const sys = (id, body, m) => ({ id, room_id: 'room-main', crew_id: 'c1', sender_id: 'kai-uid', kind: 'system', body, reactions: {}, created_at: minsAgo(m), deleted_at: null, mentions: [] });
