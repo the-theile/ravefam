@@ -24570,9 +24570,14 @@
 
   // The stack renders scrolled to the start; past stubs sit left of Next up,
   // so jump there without animating (the swipe back is the user's to make).
-  function scrollCrewTicketsToNext() {
+  // With a rave's plan open (festId, or the Plan view's active plan) it lands
+  // on that rave's ticket instead, so the ticket above always matches the
+  // plan below — and the swipe handler doesn't flip the plan back to Next up.
+  function scrollCrewTicketsToNext(festId) {
     const stack = document.querySelector('#page-crew-detail .crew-ticket-stack');
-    const next = stack && stack.querySelector(':scope > .is-next');
+    const want = festId ?? (_crewFeedFilter === 'raveplan' ? _gamePlanActiveFestivalId : null);
+    const next = stack && ((want && Array.from(stack.children).find(c => String(c.dataset.fest) === String(want)))
+      || stack.querySelector(':scope > .is-next'));
     if (!next) return;
     const prev = stack.style.scrollBehavior;
     stack.style.scrollBehavior = 'auto';
@@ -29020,6 +29025,7 @@
     _gamePlanOpenPastNext = false;
     const targetFestId = (_gamePlanActiveFestivalId && ordered.some(r => String(r.festival.id) === String(_gamePlanActiveFestivalId)))
       ? _gamePlanActiveFestivalId : ordered[0].festival.id;
+    scrollCrewTicketsToNext(targetFestId);
     panel.innerHTML = `<div class="es-block"><div class="es-icon">🗺️</div><div class="es-headline">Loading Rave Plan…</div></div>`;
     await Promise.all([loadGamePlanForFestival(crewId, targetFestId), loadCrewPlanTemplates(crewId)]);
     panel.innerHTML = buildGamePlanTabHTML(crew);
@@ -29057,6 +29063,7 @@
   async function switchGamePlanFestival(crewId, festivalId) {
     const panel = document.getElementById('crew-feature-panel-raveplan');
     if (!panel) return;
+    scrollCrewTicketsToNext(festivalId);
     await loadGamePlanForFestival(crewId, festivalId);
     const crew = getCrew(crewId);
     panel.innerHTML = buildGamePlanTabHTML(crew);
