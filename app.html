@@ -7173,6 +7173,25 @@
     backdrop-filter: none; -webkit-backdrop-filter: none;
     background: var(--surface2);
   }
+  /* Idle flicker: never-ending paint animations (SVG logo bars + animated
+     drop-shadow core in the sticky header, live-crew box-shadow throb, nav
+     dot ping) repaint every frame even when nothing scrolls. Freeze them in
+     their lit state on Android. */
+  html.is-android .freq-nav-bar,
+  html.is-android .freq-nav-core,
+  html.is-android .eq-bar { animation: none; }
+  html.is-android .freq-nav-core { filter: drop-shadow(0 0 5px var(--neon-green)); }
+  html.is-android .nav-tab .rm-tab-dot { animation: none; box-shadow: 0 0 6px var(--neon-pink); }
+  html.is-android .crew-card.is-live {
+    animation: none;
+    box-shadow: 0 0 16px color-mix(in srgb, var(--accent-a, var(--neon-pink)) 45%, transparent);
+  }
+  /* Whole-width unpainted bands on the Crews tab (blob glow showing through)
+     = GPU tile memory running out, so Chrome keeps evicting and re-rastering
+     page tiles. The main app's fixed blurred blobs (3 big filter layers at
+     6% opacity) are the biggest spend; drop them on Android. Auth, onboarding
+     and the handle picker keep their own nested blobs. */
+  html.is-android body > .bg-blobs { display: none; }
 
   /* Glowing top accent line on card */
   .auth-card::before {
@@ -11822,7 +11841,7 @@
 
   // App version shown in Settings — bump on every meaningful change and
   // keep in sync with the "version" field in package.json.
-  const APP_VERSION = '2.70.1';
+  const APP_VERSION = '2.70.2';
 
   // ===== SUPABASE INIT =====
   const SUPA_URL  = 'https://tvpgopciioqbqmjjjigh.supabase.co';
