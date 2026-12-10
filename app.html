@@ -1091,7 +1091,7 @@
     font-size: 1.22rem;
     letter-spacing: 0.1px;
     max-width: 72%;
-    margin-bottom: 8px;
+    margin-bottom: 4px;
     text-wrap: balance;
   }
   .marquee-duration-badge {
@@ -1106,9 +1106,27 @@
     display: flex; align-items: center; gap: 8px;
     flex-wrap: wrap;
     font-size: 0.78rem; color: var(--muted);
-    margin-bottom: 12px;
+    margin-bottom: 8px;
   }
-  .marquee-venue-line { margin-top: -6px; }
+  /* Rave card line 1 (day + venue) sits above the muted meta line */
+  .marquee-when {
+    display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+    max-width: 72%;
+    font-size: 0.84rem; color: rgba(var(--white-rgb),0.82);
+    margin-bottom: 3px;
+  }
+  /* Weather reads as part of the meta line, not a pill */
+  .marquee-meta .marquee-weather { background: none; border: 0; padding: 0; font-size: inherit; color: inherit; }
+  .marquee-lineup-line {
+    font-size: 0.76rem; color: rgba(var(--white-rgb),0.78);
+    margin-bottom: 10px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .marquee-lineup-label {
+    font-family: 'Outfit', sans-serif; font-size: 0.58rem; font-weight: 800;
+    letter-spacing: 1.2px; text-transform: uppercase;
+    color: var(--neon-yellow); margin-right: 8px;
+  }
   .marquee-weather {
     display: inline-flex; align-items: center; gap: 3px;
     font-size: 0.74rem; color: var(--text);
@@ -1201,6 +1219,48 @@
   .going-count-inline.green { color: var(--neon-green); }
   .going-count-inline.cyan  { color: var(--neon-cyan); }
   .going-count-inline.muted { color: var(--muted); }
+
+  /* Rave card "Who's in" (compact): first names under avatars, no overlap */
+  .marquee-crew.compact { padding: 4px 18px 12px; }
+  .marquee-crew.compact .going-avatars { align-items: flex-start; gap: 8px; }
+  .going-person { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 40px; flex-shrink: 0; }
+  .going-person .going-avatar { width: 34px; height: 34px; }
+  .going-person .going-avatar,
+  .going-person .going-avatar.row-end { margin-right: 0; }
+  .going-person-name {
+    max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font-size: 0.66rem; color: var(--text);
+  }
+  .going-person.ring-interested .going-person-name { color: var(--muted); }
+  .going-person-divider { width: 1px; align-self: stretch; background: rgba(var(--white-rgb),0.1); flex-shrink: 0; }
+  .going-avatar.going-more {
+    display: flex; align-items: center; justify-content: center;
+    background: var(--surface2); color: var(--muted);
+    font-family: 'Outfit', sans-serif; font-size: 0.72rem; font-weight: 700;
+    cursor: default;
+  }
+  .going-avatar.going-more:hover { transform: none; }
+  .going-counts { margin-left: auto; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; padding-top: 4px; }
+  .going-counts .going-count-inline { margin-left: 0; }
+
+  /* Rave card plan checklist (ticket-stub style) — opens that crew's Rave Plan */
+  .rave-plan-checklist {
+    display: flex; flex-direction: column; gap: 6px;
+    width: calc(100% - 36px); margin: 0 18px 12px; padding: 8px 10px;
+    text-align: left; font: inherit; color: inherit; cursor: pointer;
+    background: rgba(var(--neon-yellow-rgb),0.06);
+    border: 1px solid rgba(var(--neon-yellow-rgb),0.25); border-radius: 10px;
+    min-height: 44px;
+  }
+  .rave-plan-checklist:hover { background: rgba(var(--neon-yellow-rgb),0.1); }
+  .rave-plan-head { display: flex; align-items: center; gap: 8px; font-size: 0.74rem; }
+  .rave-plan-crew { font-weight: 700; color: var(--neon-yellow); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rave-plan-count { color: var(--muted); flex-shrink: 0; }
+  .rave-plan-open { margin-left: auto; font-weight: 700; color: var(--neon-yellow); flex-shrink: 0; }
+  .rave-plan-items { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 0.74rem; }
+  .rave-plan-item { color: var(--muted); }
+  .rave-plan-item.done { color: var(--neon-green); }
+  .rave-plan-item.more { font-style: italic; }
 
   /* Rave Focus popup — per-attendee ticket type list */
   .ticket-type-list-row {
@@ -11850,7 +11910,7 @@
 
   // App version shown in Settings — bump on every meaningful change and
   // keep in sync with the "version" field in package.json.
-  const APP_VERSION = '2.74.1';
+  const APP_VERSION = '2.75.0';
 
   // ===== SUPABASE INIT =====
   const SUPA_URL  = 'https://tvpgopciioqbqmjjjigh.supabase.co';
@@ -40831,7 +40891,12 @@
 
   // "Who's in" block — avatars with vibe bubbles/rings + going/interested count
   // chips. Shared by the Raves tab marquee card and the Rave Focus popup.
-  function raveCrewSectionHTML(f, goers, interestedPeople) {
+  // opts.compact (Raves tab card): first names under each avatar, going and
+  // interested split by a divider, capped at RAVE_CARD_CREW_MAX with a "+N"
+  // bubble, and no "Who's in" label.
+  const RAVE_CARD_CREW_MAX = 4;
+  function raveCrewSectionHTML(f, goers, interestedPeople, opts = {}) {
+    const compact = !!opts.compact;
     const you = squad.find(r => r.isYou);
     const d = festDate(f);
     const isUpcoming = d && d >= TODAY;
@@ -40839,10 +40904,12 @@
 
     // Going and interested share one row — a colored ring (not a separate
     // labeled section) carries who's confirmed vs. just watching.
-    const crewEntries = [
+    const allEntries = [
       ...goers.map(w => ({ w, ring: 'ring-going', showVibes: true })),
       ...interestedPeople.map(w => ({ w, ring: 'ring-interested', showVibes: false })),
     ];
+    const crewEntries = compact ? allEntries.slice(0, RAVE_CARD_CREW_MAX) : allEntries;
+    const hiddenCount = allEntries.length - crewEntries.length;
     const crewAvatarsHTML = crewEntries.map(({ w, ring, showVibes }, idx) => {
       const dn = displayName(w);
       const bg = w.avatarUrl ? 'transparent;overflow:hidden;padding:0' : extractFirstColor(w.gradient);
@@ -40862,12 +40929,22 @@
           bubbleHtml = `<div class="${cls}" ${click}>${vibe.emoji}${captionHtml}</div>`;
         }
       }
-      return `<div class="avatar going-avatar ${ring}${isLast ? ' row-end' : ''}" style="background:${bg};" data-raver-id="${w.id}" role="button" tabindex="0" aria-label="View ${escHtml(dn)}'s profile" onclick="event.stopPropagation(); openProfile(this.dataset.raverId, false, 'members')" title="${escHtml(dn)}">${inner}${bubbleHtml}${badgeHtml}</div>`;
-    }).join('');
+      const avatarHtml = `<div class="avatar going-avatar ${ring}${isLast ? ' row-end' : ''}" style="background:${bg};" data-raver-id="${w.id}" role="button" tabindex="0" aria-label="View ${escHtml(dn)}'s profile" onclick="event.stopPropagation(); openProfile(this.dataset.raverId, false, 'members')" title="${escHtml(dn)}">${inner}${bubbleHtml}${badgeHtml}</div>`;
+      if (!compact) return avatarHtml;
+      const firstName = w.isYou ? 'You' : dn.split(' ')[0];
+      const prev = crewEntries[idx - 1];
+      const divider = prev && prev.ring !== ring ? '<div class="going-person-divider" aria-hidden="true"></div>' : '';
+      return `${divider}<div class="going-person ${ring}">${avatarHtml}<span class="going-person-name">${escHtml(firstName)}</span></div>`;
+    }).join('') + (hiddenCount > 0 ? `<div class="going-person"><div class="avatar going-avatar going-more">+${hiddenCount}</div><span class="going-person-name">more</span></div>` : '');
 
     const countChips = [];
     if (goers.length) countChips.push(`<span class="going-count-inline ${youGoing ? 'green' : 'muted'}">${goers.length} ${isUpcoming ? 'going' : 'sent it'}</span>`);
     if (interestedPeople.length) countChips.push(`<span class="going-count-inline cyan">${interestedPeople.length} interested</span>`);
+    if (compact && crewEntries.length) {
+      return `<div class="marquee-crew compact">
+          <div class="going-avatars">${crewAvatarsHTML}<div class="going-counts">${countChips.join('')}</div></div>
+         </div>`;
+    }
     return crewEntries.length
       ? `<div class="marquee-crew">
           <div class="marquee-crew-label">Who's in</div>
@@ -42541,6 +42618,62 @@
     return 0;
   }
 
+  // Rave card plan checklist: one crew's Rave Plan tasks for a rave you're
+  // going to. Crew pick: one you lead, else the one with the most crewmates
+  // going, among crews that actually have a plan for it. Cached per rave for
+  // 5 minutes; the card re-renders when it lands.
+  const _festPlanChecklist = {};  // festId → { at, data: null | { crew, items:[{text,done}] } } or 'loading'
+  const FEST_PLAN_CHECKLIST_TTL_MS = 5 * 60 * 1000;
+  const FEST_PLAN_CHECKLIST_MAX = 5;
+  function festPlanChecklist(festId) {
+    const key = String(festId);
+    const hit = _festPlanChecklist[key];
+    if (hit === 'loading') return null;
+    if (hit && (Date.now() - hit.at) < FEST_PLAN_CHECKLIST_TTL_MS) return hit.data;
+    const ranked = crewmatesGoing(festId)
+      .sort((a, b) => (b.crew.isLead ? 1 : 0) - (a.crew.isLead ? 1 : 0) || b.going.length - a.going.length)
+      .map(m => m.crew);
+    if (!ranked.length) { _festPlanChecklist[key] = { at: Date.now(), data: null }; return null; }
+    const prev = hit ? hit.data : null;
+    _festPlanChecklist[key] = 'loading';
+    (async () => {
+      const { data: plans, error } = await sb.from('game_plans').select('id,crew_id')
+        .eq('festival_id', festId).in('crew_id', ranked.map(c => c.id));
+      if (error) throw error;
+      const crew = ranked.find(c => (plans || []).some(p => String(p.crew_id) === String(c.id)));
+      let data = null;
+      if (crew) {
+        const ids = plans.filter(p => String(p.crew_id) === String(crew.id)).map(p => p.id);
+        const { data: rows, error: itemsErr } = await sb.from('game_plan_items').select('text,is_done')
+          .in('game_plan_id', ids).eq('kind', 'task').is('deleted_at', null).order('created_at', { ascending: true });
+        if (itemsErr) throw itemsErr;
+        const items = (rows || []).filter(r => (r.text || '').trim()).map(r => ({ text: r.text.trim(), done: !!r.is_done }));
+        if (items.length) data = { crew, items };
+      }
+      _festPlanChecklist[key] = { at: Date.now(), data };
+      if (JSON.stringify(data) !== JSON.stringify(prev)) renderEvents();
+    })().catch(e => { console.error('plan checklist load error', e); _festPlanChecklist[key] = { at: Date.now(), data: prev }; });
+    return prev;
+  }
+
+  // Ticket-stub style checklist under "Who's in": open tasks first, then done,
+  // capped at FEST_PLAN_CHECKLIST_MAX. Tapping opens that crew's Rave Plan.
+  function ravePlanChecklistHTML(f) {
+    const plan = festPlanChecklist(f.id);
+    if (!plan) return '';
+    const done = plan.items.filter(i => i.done).length;
+    const ordered = [...plan.items.filter(i => !i.done), ...plan.items.filter(i => i.done)];
+    const shown = ordered.slice(0, FEST_PLAN_CHECKLIST_MAX);
+    const more = ordered.length - shown.length;
+    const itemsHTML = shown.map(i =>
+      `<span class="rave-plan-item${i.done ? ' done' : ''}">${i.done ? '✓' : '○'} ${escHtml(i.text)}</span>`).join('')
+      + (more > 0 ? `<span class="rave-plan-item more">+${more} more</span>` : '');
+    return `<button type="button" class="rave-plan-checklist" onclick="event.stopPropagation(); openDetail('${escJsAttr(plan.crew.id)}', { tab: 'gameplan', festivalId: '${escJsAttr(f.id)}' })" aria-label="Open ${escHtml(plan.crew.name)}'s Rave Plan: ${done} of ${plan.items.length} done">
+      <span class="rave-plan-head"><span class="rave-plan-crew">${escHtml(plan.crew.name)} plan</span><span class="rave-plan-count">${done} of ${plan.items.length} done</span><span class="rave-plan-open">Open →</span></span>
+      <span class="rave-plan-items">${itemsHTML}</span>
+    </button>`;
+  }
+
   // "Not now" on a fest-week card hides that card for that rave only.
   function festNudgeOff(festId, which) {
     return !!(_guidance?.fest_nudge_off?.[festId]?.[which]);
@@ -42786,20 +42919,36 @@
       const stamp = isUpcoming
         ? countdownStampParts(f._d)
         : { n: '📼', u: f._d ? String(f._d.getFullYear()) : 'past' };
-      const dateBit = f._d ? `${f._d.getDate()} ${MON_SHORT[f._d.getMonth()]}${!isUpcoming ? ' ' + f._d.getFullYear() : ''}` : '';
+      // "Fri 11 Dec", or "Fri 11 – Sun 13 Dec" for multi-day fests
+      const dayStr = d => `${DOW_SHORT[d.getDay()]} ${d.getDate()}`;
+      const festDays = Math.max(1, Number(f.days) || 1);
+      const endD = f._d && festDays > 1 ? new Date(f._d.getFullYear(), f._d.getMonth(), f._d.getDate() + festDays - 1) : null;
+      const dateBit = f._d
+        ? (endD
+            ? `${dayStr(f._d)}${endD.getMonth() !== f._d.getMonth() ? ' ' + MON_SHORT[f._d.getMonth()] : ''} – ${dayStr(endD)} ${MON_SHORT[endD.getMonth()]}`
+            : `${dayStr(f._d)} ${MON_SHORT[f._d.getMonth()]}`) + (!isUpcoming ? ' ' + f._d.getFullYear() : '')
+        : '';
       const distMi = nearbyRadius != null ? festivalDistance(f, userLoc) : null;
       const venue = findVenueById(f.venueId);
-      const metaBits = [];
-      if (durLabel) metaBits.push(`<span class="marquee-duration-badge">${escHtml(durLabel)}</span>`);
-      metaBits.push(`<span>📍 ${escHtml(festivalLocationSource(f).location || 'Location TBD')}${distMi != null ? ` · ${Math.round(distMi)} mi away` : ''}</span>`);
-      if (dateBit) metaBits.push(`<span>${escHtml(dateBit)}</span>`);
-      const venueLine = venue ? `<div class="marquee-meta marquee-venue-line">🏛️ ${escHtml(venue.name)}</div>` : '';
       const weatherChip = weatherChipHTML(f, weatherCache);
+      // Line 1: when + where. Line 2: city, distance, weather, duration.
+      const whenBits = [dateBit, venue ? `🏛️ ${venue.name}` : ''].filter(Boolean).map(b => `<span>${escHtml(b)}</span>`);
+      const metaBits = [`<span>📍 ${escHtml(festivalLocationSource(f).location || 'Location TBD')}${distMi != null ? ` · ${Math.round(distMi)} mi away` : ''}</span>`];
+      if (weatherChip) metaBits.push(weatherChip);
+      if (durLabel) metaBits.push(`<span class="marquee-duration-badge">${escHtml(durLabel)}</span>`);
+      const whenLine = whenBits.length ? `<div class="marquee-when">${whenBits.join('<span class="marquee-dot">·</span>')}</div>` : '';
+      // Headliners first, then the rest of the tagged lineup: "A · B · +6"
+      const lineupRows = lineupArtistsFor(f.id);
+      const lineupNames = [...lineupRows.filter(a => a.is_headliner), ...lineupRows.filter(a => !a.is_headliner)]
+        .map(a => findArtistById(a.artist_id)).filter(Boolean).map(a => a.name);
+      const lineupLine = lineupNames.length
+        ? `<div class="marquee-lineup-line"><span class="marquee-lineup-label">Lineup</span>${escHtml(lineupNames.slice(0, 2).join(' · '))}${lineupNames.length > 2 ? ` · +${lineupNames.length - 2}` : ''}</div>`
+        : '';
       const mapUrlJs = escJsAttr(f.mapUrl || '');
       const mapBtn = f.mapUrl
         ? `<button class="map-pill" onclick="event.stopPropagation(); openMapPinLightbox('${mapUrlJs}', null, null, null, null, null, null, null, null)">🗺️ View Map</button>`
         : '';
-      const pillRow = (lineupBtn || mapBtn || weatherChip) ? `<div class="pill-row">${lineupBtn}${mapBtn}${weatherChip}</div>` : '';
+      const pillRow = (lineupBtn || mapBtn) ? `<div class="pill-row">${lineupBtn}${mapBtn}</div>` : '';
       const you = squad.find(r => r.isYou);
       const youGoing = you && (you.festIds || []).some(fid => String(fid) === String(f.id));
       const youInterested = you && (you.interestedFestIds || []).some(fid => String(fid) === String(f.id));
@@ -42814,9 +42963,12 @@
           ? `border-left:5px solid ${color}`
           : `border-left:5px solid ${color};box-shadow:-5px 0 20px rgba(${rgb},0.15),inset 3px 0 16px rgba(${rgb},0.04),0 4px 14px rgba(0,0,0,0.4)`;
 
-      const crewSection = raveCrewSectionHTML(f, goers, interestedPeople);
+      const crewSection = raveCrewSectionHTML(f, goers, interestedPeople, { compact: true });
+      const planChecklist = youGoing && isUpcoming ? ravePlanChecklistHTML(f) : '';
 
-      const vibeRowContent = buildVibeRowHTML(f.id);
+      // No vibes yet → skip the row (the ✦ Vibe button in the action bar covers it)
+      const hasVibes = (festVibesCache[String(f.id)] || []).length > 0;
+      const vibeRowContent = hasVibes ? buildVibeRowHTML(f.id) : '';
       const vibeSection = vibeRowContent
         ? `<div class="fest-vibe-row" style="padding:0 16px 12px;">${vibeRowContent}</div>`
         : `<div id="vibe-picker-${f.id}" style="display:none;padding:0 8px 8px;"></div>`;
@@ -42830,12 +42982,14 @@
           <div class="marquee-body">
             <div class="marquee-countdown-stamp"><div class="n">${stamp.n}</div><div class="u">${stamp.u}</div></div>
             <div class="marquee-name">${escHtml(f.name)} <span class="fest-edit-hint">👁️</span></div>
+            ${whenLine}
             <div class="marquee-meta">${metaBits.join('<span class="marquee-dot">·</span>')}</div>
-            ${venueLine}
+            ${lineupLine}
             ${pillRow}
           </div>
           ${raveMissingDetailsHTML(f)}
           ${crewSection}
+          ${planChecklist}
           ${vibeSection}
           ${actionBarHTML(f.id, youGoing, youInterested, isUpcoming)}
           ${youGoing ? raveNudgeHTML(f) : ''}
