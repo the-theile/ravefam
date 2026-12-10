@@ -53,6 +53,23 @@
 <script>
   // Flag Android early so CSS can drop GPU-heavy effects (see ANDROID COMPOSITOR FIX)
   if (/Android/i.test(navigator.userAgent)) document.documentElement.classList.add('is-android');
+  // GFX test switch (see GFX TEST SWITCH CSS). Rendering-glitch triage on one
+  // device without a deploy: ?gfx=flat strips every effect, or pick groups
+  // (?gfx=anim,blur,shadow,mask,bg,sticky). Sticks on the device; ?gfx=off clears.
+  (function () {
+    var GFX_ALL = ['anim', 'blur', 'shadow', 'mask', 'bg', 'sticky'];
+    try {
+      var q = new URLSearchParams(location.search).get('gfx');
+      if (q !== null) {
+        q = q.toLowerCase().trim();
+        if (q === 'off' || q === '') localStorage.removeItem('rf_gfx');
+        else localStorage.setItem('rf_gfx', q === 'flat' ? GFX_ALL.join(',') : q);
+      }
+      var on = (localStorage.getItem('rf_gfx') || '').split(',').filter(function (g) { return GFX_ALL.indexOf(g) >= 0; });
+      on.forEach(function (g) { document.documentElement.classList.add('gfx-no' + g); });
+      window.RF_GFX = on;
+    } catch (e) { window.RF_GFX = []; }
+  })();
   // Flag the Capacitor iOS shell early so CSS can swap web-only bits (Ko-fi, BETA)
   // for native ones before first paint. The native bridge is injected at document start.
   if (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) document.documentElement.classList.add('is-native-app');
@@ -7193,6 +7210,21 @@
      and the handle picker keep their own nested blobs. */
   html.is-android body > .bg-blobs { display: none; }
 
+  /* ===== GFX TEST SWITCH =====
+     Opt-in per device via ?gfx= (boot script near the top). For triaging
+     rendering glitches on one phone: each group strips one class of effect
+     everywhere, so turning groups on/off shows which one the GPU chokes on. */
+  html.gfx-noanim *, html.gfx-noanim *::before, html.gfx-noanim *::after { animation: none !important; }
+  html.gfx-noblur *, html.gfx-noblur *::before, html.gfx-noblur *::after {
+    filter: none !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important;
+  }
+  html.gfx-noshadow *, html.gfx-noshadow *::before, html.gfx-noshadow *::after { box-shadow: none !important; text-shadow: none !important; }
+  html.gfx-nomask *, html.gfx-nomask *::before, html.gfx-nomask *::after { mask-image: none !important; -webkit-mask-image: none !important; }
+  html.gfx-nobg .bg-blobs,
+  html.gfx-nobg #auth-screen::before,
+  html.gfx-nobg #auth-screen::after { display: none !important; }
+  html.gfx-nosticky header { position: relative !important; }
+
   /* Glowing top accent line on card */
   .auth-card::before {
     content: ''; position: absolute; top: 0; left: 10%; right: 10%; height: 2px;
@@ -11841,7 +11873,7 @@
 
   // App version shown in Settings — bump on every meaningful change and
   // keep in sync with the "version" field in package.json.
-  const APP_VERSION = '2.70.2';
+  const APP_VERSION = '2.71.0';
 
   // ===== SUPABASE INIT =====
   const SUPA_URL  = 'https://tvpgopciioqbqmjjjigh.supabase.co';
@@ -45110,7 +45142,7 @@
     const r = getRaver(raverId);
     if (!r || !r.isYou) return;
     const versionLabel = document.getElementById('app-version-label');
-    if (versionLabel) versionLabel.textContent = `RaveFAM v${APP_VERSION}`;
+    if (versionLabel) versionLabel.textContent = `RaveFAM v${APP_VERSION}` + (window.RF_GFX?.length ? ` · gfx test: ${window.RF_GFX.join(',')}` : '');
     renderSettingsProfileCard(r);
     renderLoginMethods();
     _settingsVersionTaps = 0;
