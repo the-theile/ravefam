@@ -2153,6 +2153,11 @@
     border: 1px solid rgba(var(--neon-green-rgb), 0.45);
     box-shadow: 0 0 10px rgba(var(--neon-green-rgb), 0.25);
   }
+  .bug-hunter-admin {
+    display: inline-flex; margin: 12px 0 0; padding: 2px 8px; border-radius: 999px;
+    font-size: 0.68rem; color: var(--muted); background: transparent;
+    border: 1px dashed rgba(var(--neon-pink-rgb), 0.45); cursor: pointer;
+  }
   /* Android beta waitlist card (Crews page, Android web only) */
   .abeta-card {
     position: relative; margin-bottom: 14px; padding: 14px 40px 14px 16px;
@@ -8606,13 +8611,16 @@
     50%       { box-shadow:0 0 28px rgba(var(--neon-cyan-rgb),0.38), 0 0 16px rgba(var(--neon-pink-rgb),0.2); }
   }
   .achievement-feed-recent { animation:achievement-card-glow 2s ease-in-out 3; }
-  .profile-fam-pins-grid { display:flex; flex-wrap:wrap; gap:12px; }
-  .profile-fam-pin { position:relative; }
+  /* Tooltip is positioned against the grid, not the pin, so a pin at the
+     card's edge can't push it off-screen. */
+  .profile-fam-pins-grid { display:flex; flex-wrap:wrap; gap:12px; position:relative; }
+  .profile-fam-pin { position:static; }
   .profile-pin-tooltip {
-    display:none; position:absolute; bottom:calc(100% + 8px); left:50%; transform:translateX(-50%);
+    display:none; position:absolute; bottom:calc(100% + 8px); left:0;
+    width:max-content; max-width:100%;
     background:var(--surface2); border:1px solid rgba(var(--white-rgb),0.12); border-radius:10px;
     padding:8px 12px; font-size:0.74rem; font-family:'Outfit',sans-serif; font-weight:600;
-    color:var(--text); white-space:nowrap; text-align:center; z-index:10;
+    color:var(--text); white-space:normal; text-align:left; z-index:10;
     pointer-events:none; box-shadow:0 4px 16px rgba(var(--black-rgb),0.4);
   }
   .profile-fam-pin:hover .profile-pin-tooltip { display:block; }
@@ -11840,7 +11848,7 @@
 
   // App version shown in Settings — bump on every meaningful change and
   // keep in sync with the "version" field in package.json.
-  const APP_VERSION = '2.72.1';
+  const APP_VERSION = '2.73.4';
 
   // ===== SUPABASE INIT =====
   const SUPA_URL  = 'https://tvpgopciioqbqmjjjigh.supabase.co';
@@ -13057,6 +13065,49 @@
   function foundingTesterBadgeHTML(r) {
     if (!r || !r.claimedBy || !foundingTesterIds.has(String(r.claimedBy))) return '';
     return `<div class="founding-badge" title="Helped get RaveFAM onto Google Play">🤖 Founding Tester</div>`;
+  }
+
+  // ===== BUG HUNTER BADGE =====
+  // Personal FAM Pin for ravers who helped find or fix a bug, shown in the
+  // profile's FAM Pins section (Vibe tab). Rows live in bug_hunters (RPCs
+  // only, keyed by raver id); the super-admin awards or revokes it from a
+  // small button in that same section.
+  let bugHunterIds = new Set();        // raver ids from get_bug_hunters()
+
+  async function loadBugHunters() {
+    if (!currentUser) return;
+    const { data, error } = await sb.rpc('get_bug_hunters');
+    if (error || !Array.isArray(data)) return;
+    bugHunterIds = new Set(data.map(x => String(typeof x === 'string' ? x : x.get_bug_hunters)));
+  }
+
+  function bugHunterPinHTML(r) {
+    if (!r || !bugHunterIds.has(String(r.id))) return '';
+    return `
+            <div class="fam-pin fam-pin-sm earned profile-fam-pin" title="Bug Hunter">
+              <span>🐛</span>
+              <div class="profile-pin-tooltip">Bug Hunter<br><span class="text-hint-xs">Helped squash a RaveFAM bug</span></div>
+            </div>`;
+  }
+
+  function bugHunterAdminHTML(r) {
+    if (!r || !isSuperAdminUser) return '';
+    const has = bugHunterIds.has(String(r.id));
+    return `<button class="bug-hunter-admin" onclick="toggleBugHunter('${escJsAttr(r.id)}', ${!has})">${has ? 'Revoke Bug Hunter pin' : '+ Bug Hunter pin'}</button>`;
+  }
+
+  async function toggleBugHunter(raverId, on) {
+    if (!isSuperAdminUser) return;
+    const { data, error } = await sb.rpc('set_bug_hunter', { p_raver_id: raverId, p_on: on });
+    if (error || !data || !data.ok) {
+      showToast((data && data.error) || 'Could not update Bug Hunter badge', 'error');
+      return;
+    }
+    on ? bugHunterIds.add(String(raverId)) : bugHunterIds.delete(String(raverId));
+    showToast(on ? '🐛 Bug Hunter pin awarded' : 'Bug Hunter pin revoked');
+    const y = window.scrollY;
+    openProfile(raverId);
+    window.scrollTo(0, y);
   }
 
   function renderAndroidBetaCard() {
@@ -16788,6 +16839,7 @@
     loadViewerNotes().catch(reportBackgroundFailure('loadViewerNotes'));
     // Android beta card + Founding Tester badges (non-blocking)
     loadAndroidBetaState().catch(reportBackgroundFailure('loadAndroidBetaState'));
+    loadBugHunters().catch(reportBackgroundFailure('loadBugHunters'));
     // Rave Wire (non-blocking, at most every WIRE_TTL_MS); runs after the swap
     // above so the countdown item sees fresh RSVPs.
     loadWire().catch(reportBackgroundFailure('loadWire'));
@@ -24516,9 +24568,14 @@
 
   // The stack renders scrolled to the start; past stubs sit left of Next up,
   // so jump there without animating (the swipe back is the user's to make).
-  function scrollCrewTicketsToNext() {
+  // With a rave's plan open (festId, or the Plan view's active plan) it lands
+  // on that rave's ticket instead, so the ticket above always matches the
+  // plan below — and the swipe handler doesn't flip the plan back to Next up.
+  function scrollCrewTicketsToNext(festId) {
     const stack = document.querySelector('#page-crew-detail .crew-ticket-stack');
-    const next = stack && stack.querySelector(':scope > .is-next');
+    const want = festId ?? (_crewFeedFilter === 'raveplan' ? _gamePlanActiveFestivalId : null);
+    const next = stack && ((want && Array.from(stack.children).find(c => String(c.dataset.fest) === String(want)))
+      || stack.querySelector(':scope > .is-next'));
     if (!next) return;
     const prev = stack.style.scrollBehavior;
     stack.style.scrollBehavior = 'auto';
@@ -28966,6 +29023,7 @@
     _gamePlanOpenPastNext = false;
     const targetFestId = (_gamePlanActiveFestivalId && ordered.some(r => String(r.festival.id) === String(_gamePlanActiveFestivalId)))
       ? _gamePlanActiveFestivalId : ordered[0].festival.id;
+    scrollCrewTicketsToNext(targetFestId);
     panel.innerHTML = `<div class="es-block"><div class="es-icon">🗺️</div><div class="es-headline">Loading Rave Plan…</div></div>`;
     await Promise.all([loadGamePlanForFestival(crewId, targetFestId), loadCrewPlanTemplates(crewId)]);
     panel.innerHTML = buildGamePlanTabHTML(crew);
@@ -29003,6 +29061,7 @@
   async function switchGamePlanFestival(crewId, festivalId) {
     const panel = document.getElementById('crew-feature-panel-raveplan');
     if (!panel) return;
+    scrollCrewTicketsToNext(festivalId);
     await loadGamePlanForFestival(crewId, festivalId);
     const crew = getCrew(crewId);
     panel.innerHTML = buildGamePlanTabHTML(crew);
@@ -37887,8 +37946,10 @@
 
       ${(() => {
         const myPins = raverAchievements.filter(a => String(a.raver_id) === String(r.id));
-        if (!myPins.length) return '';
-        const pinItems = myPins.map(a => {
+        const bugPin = bugHunterPinHTML(r);
+        const bugAdmin = bugHunterAdminHTML(r);
+        if (!myPins.length && !bugPin && !bugAdmin) return '';
+        const pinItems = bugPin + myPins.map(a => {
           const def = BADGE_DEFINITIONS.find(b => b.id === a.badge_id);
           if (!def) return '';
           const crewForBadge = crews.find(c => String(c.id) === String(a.crew_id));
@@ -37903,6 +37964,7 @@
           <div class="profile-section" style="${sg(0)}">
             <h3>📌 FAM Pins</h3>
             <div class="profile-fam-pins-grid">${pinItems}</div>
+            ${bugAdmin}
           </div>`;
       })()}
 

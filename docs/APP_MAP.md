@@ -202,6 +202,12 @@ Three headers undersell what sits under them, because later code was added witho
 - **Module-level state/consts declared here:** `IS_ANDROID_WEB`, `ABETA_DISMISS_KEY`, `_abetaState`, `_abetaOpen`, `foundingTesterIds`
 - **RPCs:** `get_founding_testers`, `my_android_beta`, `join_android_beta`, `leave_android_beta`
 
+#### BUG HUNTER BADGE  
+
+- **Functions:** `loadBugHunters`, `bugHunterPinHTML`, `bugHunterAdminHTML`, `toggleBugHunter`
+- **Module-level state/consts declared here:** `bugHunterIds`
+- **RPCs:** `get_bug_hunters`, `set_bug_hunter` (super-admin)
+
 #### CAPTCHA (Cloudflare Turnstile)  
 `L12595–12823` (229 lines, 19 functions)
 
