@@ -108,8 +108,8 @@ test.describe('blocking users', () => {
   test('the profile Block button blocks and unblocks', async ({ page }) => {
     await bootAuthedApp(page, { data: seedWithChat(), sessionOver: SESSION_OVER });
     await page.evaluate(() => openProfile('r-kai'));
-    const btn = page.locator('.profile-actions [data-block-uid="kai-uid"]');
-    const more = page.locator('.profile-actions [aria-label="More actions"]');
+    const btn = page.locator('.profile-hero-contacts [data-block-uid="kai-uid"]');
+    const more = page.locator('.profile-hero-contacts [aria-label="More actions"]');
     await expect(btn).toHaveAttribute('title', 'Block');
 
     // Block lives in the ⋯ menu on someone else's profile
@@ -130,10 +130,10 @@ test.describe('blocking users', () => {
     await bootAuthedApp(page, { data: seedWithChat(), sessionOver: SESSION_OVER });
     await page.evaluate(() => openProfile('r-you'));
     await expect(page.locator('.profile-actions')).toBeVisible();
-    await expect(page.locator('.profile-actions [data-block-uid]')).toHaveCount(0);
+    await expect(page.locator('#page-profile [data-block-uid]')).toHaveCount(0);
     await page.evaluate(() => openProfile('r-sam'));
-    await expect(page.locator('.profile-actions[data-raver-id="r-sam"]')).toBeVisible();
-    await expect(page.locator('.profile-actions [data-block-uid]')).toHaveCount(0);
+    await expect(page.locator('.profile-actions[data-raver-id="r-sam"]')).toBeAttached();
+    await expect(page.locator('#page-profile [data-block-uid]')).toHaveCount(0);
   });
 
   test('notifications you send are stamped with you as the actor', async ({ page }) => {
