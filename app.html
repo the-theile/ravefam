@@ -2431,6 +2431,10 @@
 
   /* Contact icons (IG / Call / Text) beside the profile avatar */
   .profile-hero-contacts { display: flex; gap: 8px; margin-left: auto; padding-bottom: 2px; }
+  .profile-hero-contacts .profile-more { margin-left: 0; }
+  .profile-more-btn { background: var(--surface2); color: var(--text); border-color: rgba(var(--white-rgb),0.14); font-size: 1.1rem; padding: 0; }
+  .profile-more-btn:hover { background: rgba(var(--white-rgb),0.1); }
+  .profile-actions[hidden] { display: none; }
   .connect-icon {
     width: 44px; height: 44px; flex-shrink: 0;
     display: inline-flex; align-items: center; justify-content: center;
@@ -11846,7 +11850,7 @@
 
   // App version shown in Settings — bump on every meaningful change and
   // keep in sync with the "version" field in package.json.
-  const APP_VERSION = '2.74.0';
+  const APP_VERSION = '2.74.1';
 
   // ===== SUPABASE INIT =====
   const SUPA_URL  = 'https://tvpgopciioqbqmjjjigh.supabase.co';
@@ -37641,7 +37645,7 @@
       connectBtns.push(`<a class="connect-icon connect-call" href="tel:${tel}" title="Call" aria-label="Call">${PROFILE_ICON_CALL}</a>`);
       connectBtns.push(`<a class="connect-icon connect-text" href="sms:${tel}" title="Text" aria-label="Text">${PROFILE_ICON_TEXT}</a>`);
     }
-    return connectBtns.length ? `<div class="profile-hero-contacts">${connectBtns.join('')}</div>` : '';
+    return connectBtns.join('');
   }
 
   // Profile avatar — show photo if set; upload button for own claimed profile;
@@ -38113,7 +38117,7 @@
     ].filter(Boolean);
     const moreMenu = moreItems.length ? `
         <div class="profile-more">
-          <button type="button" class="btn btn-ghost" style="padding:11px 14px;" aria-label="More actions" aria-haspopup="true" aria-expanded="false" onclick="toggleProfileMoreMenu(this)">⋯</button>
+          <button type="button" class="connect-icon profile-more-btn" aria-label="More actions" aria-haspopup="true" aria-expanded="false" onclick="toggleProfileMoreMenu(this)">⋯</button>
           <div class="profile-more-menu" role="menu" hidden onclick="if(event.target.closest('.pmm-item'))closeProfileMoreMenu()">${moreItems.join('')}</div>
         </div>` : '';
     // Own-profile icons stay visible
@@ -38139,6 +38143,14 @@
         : perms.baseVisible && r.base ? `<span>📍 ${escHtml(r.base)}</span>` : '',
     ].filter(Boolean);
     const chipRow = profileConnectionLineHTML(r, perms) + foundingTesterBadgeHTML(r);
+    // ⋯ rides with the contact icons beside the avatar; the actions row below
+    // keeps Edit / QR / own icons and hides itself when it has none.
+    const heroIcons = connectBlock + moreMenu;
+    const actionBtns = [
+      currentUser && (r.isYou || (perms.isLeaderOfRaver && !perms.isClaimed)) ? `<button class="btn btn-primary" style="flex:1;padding:11px;" data-raver-id="${r.id}" onclick="enterProfileEditMode(this.dataset.raverId)">✏️ Edit Profile</button>` : '',
+      !perms.isClaimed && perms.isLeaderOfRaver && r.qrToken ? `<button class="btn btn-ghost" style="padding:11px;" data-raver-id="${r.id}" onclick="showQRModal(this.dataset.raverId)" title="Share invite QR">📲</button>` : '',
+      ownIcons,
+    ].filter(Boolean).join('');
 
     profilePage.innerHTML = `
       <button class="profile-back" onclick="backFromProfile()">← Back to ${profileOrigin === 'crews' ? 'My Crews' : 'Squad'}</button>
@@ -38147,7 +38159,7 @@
         <div class="profile-avatar-ring" role="button" tabindex="0" aria-label="Pause or resume the spinning avatar ring" onclick="this.classList.toggle('paused')">
           ${avatarEl}
         </div>
-        ${connectBlock}
+        ${heroIcons ? `<div class="profile-hero-contacts">${heroIcons}</div>` : ''}
         <div class="profile-id">
           <h2>${r.isYou ? '👑 ' : ''}${!r.isYou && currentUser
             ? `<span id="ief-wrap-${r.id}-nickname" class="ief-wrap profile-name-wrap">${profileNameEditHTML(r.id)}</span>`
@@ -38166,12 +38178,7 @@
 
       ${manageBar}
 
-      <div class="profile-actions" data-raver-id="${r.id}">
-        ${ currentUser && (r.isYou || (perms.isLeaderOfRaver && !perms.isClaimed)) ? `<button class="btn btn-primary" style="flex:1;padding:11px;" data-raver-id="${r.id}" onclick="enterProfileEditMode(this.dataset.raverId)">✏️ Edit Profile</button>` : ''}
-        ${ !perms.isClaimed && perms.isLeaderOfRaver && r.qrToken ? `<button class="btn btn-ghost" style="padding:11px;" data-raver-id="${r.id}" onclick="showQRModal(this.dataset.raverId)" title="Share invite QR">📲</button>` : ''}
-        ${ownIcons}
-        ${moreMenu}
-      </div>
+      <div class="profile-actions" data-raver-id="${r.id}"${actionBtns ? '' : ' hidden'}>${actionBtns}</div>
 
       ${tabBar}
 
