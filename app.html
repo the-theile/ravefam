@@ -2154,7 +2154,7 @@
     box-shadow: 0 0 10px rgba(var(--neon-green-rgb), 0.25);
   }
   .bug-hunter-admin {
-    display: inline-flex; margin: 0 0 6px; padding: 2px 8px; border-radius: 999px;
+    display: inline-flex; margin: 12px 0 0; padding: 2px 8px; border-radius: 999px;
     font-size: 0.68rem; color: var(--muted); background: transparent;
     border: 1px dashed rgba(var(--neon-pink-rgb), 0.45); cursor: pointer;
   }
@@ -8611,13 +8611,16 @@
     50%       { box-shadow:0 0 28px rgba(var(--neon-cyan-rgb),0.38), 0 0 16px rgba(var(--neon-pink-rgb),0.2); }
   }
   .achievement-feed-recent { animation:achievement-card-glow 2s ease-in-out 3; }
-  .profile-fam-pins-grid { display:flex; flex-wrap:wrap; gap:12px; }
-  .profile-fam-pin { position:relative; }
+  /* Tooltip is positioned against the grid, not the pin, so a pin at the
+     card's edge can't push it off-screen. */
+  .profile-fam-pins-grid { display:flex; flex-wrap:wrap; gap:12px; position:relative; }
+  .profile-fam-pin { position:static; }
   .profile-pin-tooltip {
-    display:none; position:absolute; bottom:calc(100% + 8px); left:50%; transform:translateX(-50%);
+    display:none; position:absolute; bottom:calc(100% + 8px); left:0;
+    width:max-content; max-width:100%;
     background:var(--surface2); border:1px solid rgba(var(--white-rgb),0.12); border-radius:10px;
     padding:8px 12px; font-size:0.74rem; font-family:'Outfit',sans-serif; font-weight:600;
-    color:var(--text); white-space:nowrap; text-align:center; z-index:10;
+    color:var(--text); white-space:normal; text-align:left; z-index:10;
     pointer-events:none; box-shadow:0 4px 16px rgba(var(--black-rgb),0.4);
   }
   .profile-fam-pin:hover .profile-pin-tooltip { display:block; }
@@ -11845,7 +11848,7 @@
 
   // App version shown in Settings — bump on every meaningful change and
   // keep in sync with the "version" field in package.json.
-  const APP_VERSION = '2.73.1';
+  const APP_VERSION = '2.73.2';
 
   // ===== SUPABASE INIT =====
   const SUPA_URL  = 'https://tvpgopciioqbqmjjjigh.supabase.co';
@@ -13068,7 +13071,7 @@
   // Personal FAM Pin for ravers who helped find or fix a bug, shown in the
   // profile's FAM Pins section (Vibe tab). Rows live in bug_hunters (RPCs
   // only, keyed by raver id); the super-admin awards or revokes it from a
-  // small button under the profile handle.
+  // small button in that same section.
   let bugHunterIds = new Set();        // raver ids from get_bug_hunters()
 
   async function loadBugHunters() {
@@ -13102,7 +13105,9 @@
     }
     on ? bugHunterIds.add(String(raverId)) : bugHunterIds.delete(String(raverId));
     showToast(on ? '🐛 Bug Hunter pin awarded' : 'Bug Hunter pin revoked');
+    const y = window.scrollY;
     openProfile(raverId);
+    window.scrollTo(0, y);
   }
 
   function renderAndroidBetaCard() {
@@ -37935,7 +37940,8 @@
       ${(() => {
         const myPins = raverAchievements.filter(a => String(a.raver_id) === String(r.id));
         const bugPin = bugHunterPinHTML(r);
-        if (!myPins.length && !bugPin) return '';
+        const bugAdmin = bugHunterAdminHTML(r);
+        if (!myPins.length && !bugPin && !bugAdmin) return '';
         const pinItems = bugPin + myPins.map(a => {
           const def = BADGE_DEFINITIONS.find(b => b.id === a.badge_id);
           if (!def) return '';
@@ -37951,6 +37957,7 @@
           <div class="profile-section" style="${sg(0)}">
             <h3>📌 FAM Pins</h3>
             <div class="profile-fam-pins-grid">${pinItems}</div>
+            ${bugAdmin}
           </div>`;
       })()}
 
@@ -38141,7 +38148,6 @@
             </div>` : ''}
           <div class="profile-handle">${escHtml(r.handle)}</div>
           ${foundingTesterBadgeHTML(r)}
-          ${bugHunterAdminHTML(r)}
           ${perms.editLocation
             ? `<div class="profile-base-line">📍 <span id="ief-wrap-${r.id}-base" class="ief-wrap">${inlineEditDisplay(r.id, 'base', r.base)}</span></div>`
             : perms.baseVisible
