@@ -2153,6 +2153,18 @@
     border: 1px solid rgba(var(--neon-green-rgb), 0.45);
     box-shadow: 0 0 10px rgba(var(--neon-green-rgb), 0.25);
   }
+  .bug-hunter-badge {
+    display: inline-flex; align-items: center; gap: 4px; margin: 0 0 6px;
+    padding: 3px 10px; border-radius: 999px; font-size: 0.72rem; font-weight: 700;
+    color: var(--neon-pink); background: rgba(var(--neon-pink-rgb), 0.1);
+    border: 1px solid rgba(var(--neon-pink-rgb), 0.45);
+    box-shadow: 0 0 10px rgba(var(--neon-pink-rgb), 0.25);
+  }
+  .bug-hunter-admin {
+    display: inline-flex; margin: 0 0 6px; padding: 2px 8px; border-radius: 999px;
+    font-size: 0.68rem; color: var(--muted); background: transparent;
+    border: 1px dashed rgba(var(--neon-pink-rgb), 0.45); cursor: pointer;
+  }
   /* Android beta waitlist card (Crews page, Android web only) */
   .abeta-card {
     position: relative; margin-bottom: 14px; padding: 14px 40px 14px 16px;
@@ -11840,7 +11852,7 @@
 
   // App version shown in Settings — bump on every meaningful change and
   // keep in sync with the "version" field in package.json.
-  const APP_VERSION = '2.72.0';
+  const APP_VERSION = '2.73.0';
 
   // ===== SUPABASE INIT =====
   const SUPA_URL  = 'https://tvpgopciioqbqmjjjigh.supabase.co';
@@ -13057,6 +13069,41 @@
   function foundingTesterBadgeHTML(r) {
     if (!r || !r.claimedBy || !foundingTesterIds.has(String(r.claimedBy))) return '';
     return `<div class="founding-badge" title="Helped get RaveFAM onto Google Play">🤖 Founding Tester</div>`;
+  }
+
+  // ===== BUG HUNTER BADGE =====
+  // Profile badge for ravers who helped find or fix a bug. Rows live in
+  // bug_hunters (RPCs only, keyed by raver id); the super-admin awards or
+  // revokes it from a small button on any profile.
+  let bugHunterIds = new Set();        // raver ids from get_bug_hunters()
+
+  async function loadBugHunters() {
+    if (!currentUser) return;
+    const { data, error } = await sb.rpc('get_bug_hunters');
+    if (error || !Array.isArray(data)) return;
+    bugHunterIds = new Set(data.map(x => String(typeof x === 'string' ? x : x.get_bug_hunters)));
+  }
+
+  function bugHunterBadgeHTML(r) {
+    if (!r) return '';
+    const has = bugHunterIds.has(String(r.id));
+    const badge = has ? `<div class="bug-hunter-badge" title="Helped squash a RaveFAM bug">🐛 Bug Hunter</div>` : '';
+    const admin = isSuperAdminUser
+      ? ` <button class="bug-hunter-admin" onclick="toggleBugHunter('${escJsAttr(r.id)}', ${!has})">${has ? 'Revoke Bug Hunter' : '+ Bug Hunter'}</button>`
+      : '';
+    return badge + admin;
+  }
+
+  async function toggleBugHunter(raverId, on) {
+    if (!isSuperAdminUser) return;
+    const { data, error } = await sb.rpc('set_bug_hunter', { p_raver_id: raverId, p_on: on });
+    if (error || !data || !data.ok) {
+      showToast((data && data.error) || 'Could not update Bug Hunter badge', 'error');
+      return;
+    }
+    on ? bugHunterIds.add(String(raverId)) : bugHunterIds.delete(String(raverId));
+    showToast(on ? '🐛 Bug Hunter badge awarded' : 'Bug Hunter badge revoked');
+    openProfile(raverId);
   }
 
   function renderAndroidBetaCard() {
@@ -16788,6 +16835,7 @@
     loadViewerNotes().catch(reportBackgroundFailure('loadViewerNotes'));
     // Android beta card + Founding Tester badges (non-blocking)
     loadAndroidBetaState().catch(reportBackgroundFailure('loadAndroidBetaState'));
+    loadBugHunters().catch(reportBackgroundFailure('loadBugHunters'));
     // Rave Wire (non-blocking, at most every WIRE_TTL_MS); runs after the swap
     // above so the countdown item sees fresh RSVPs.
     loadWire().catch(reportBackgroundFailure('loadWire'));
@@ -38093,6 +38141,7 @@
             </div>` : ''}
           <div class="profile-handle">${escHtml(r.handle)}</div>
           ${foundingTesterBadgeHTML(r)}
+          ${bugHunterBadgeHTML(r)}
           ${perms.editLocation
             ? `<div class="profile-base-line">📍 <span id="ief-wrap-${r.id}-base" class="ief-wrap">${inlineEditDisplay(r.id, 'base', r.base)}</span></div>`
             : perms.baseVisible
