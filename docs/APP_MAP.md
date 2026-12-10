@@ -204,7 +204,7 @@ Three headers undersell what sits under them, because later code was added witho
 
 #### BUG HUNTER BADGE  
 
-- **Functions:** `loadBugHunters`, `bugHunterBadgeHTML`, `toggleBugHunter`
+- **Functions:** `loadBugHunters`, `bugHunterPinHTML`, `bugHunterAdminHTML`, `toggleBugHunter`
 - **Module-level state/consts declared here:** `bugHunterIds`
 - **RPCs:** `get_bug_hunters`, `set_bug_hunter` (super-admin)
 

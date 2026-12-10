@@ -2153,13 +2153,6 @@
     border: 1px solid rgba(var(--neon-green-rgb), 0.45);
     box-shadow: 0 0 10px rgba(var(--neon-green-rgb), 0.25);
   }
-  .bug-hunter-badge {
-    display: inline-flex; align-items: center; gap: 4px; margin: 0 0 6px;
-    padding: 3px 10px; border-radius: 999px; font-size: 0.72rem; font-weight: 700;
-    color: var(--neon-pink); background: rgba(var(--neon-pink-rgb), 0.1);
-    border: 1px solid rgba(var(--neon-pink-rgb), 0.45);
-    box-shadow: 0 0 10px rgba(var(--neon-pink-rgb), 0.25);
-  }
   .bug-hunter-admin {
     display: inline-flex; margin: 0 0 6px; padding: 2px 8px; border-radius: 999px;
     font-size: 0.68rem; color: var(--muted); background: transparent;
@@ -11852,7 +11845,7 @@
 
   // App version shown in Settings — bump on every meaningful change and
   // keep in sync with the "version" field in package.json.
-  const APP_VERSION = '2.73.0';
+  const APP_VERSION = '2.73.1';
 
   // ===== SUPABASE INIT =====
   const SUPA_URL  = 'https://tvpgopciioqbqmjjjigh.supabase.co';
@@ -13072,9 +13065,10 @@
   }
 
   // ===== BUG HUNTER BADGE =====
-  // Profile badge for ravers who helped find or fix a bug. Rows live in
-  // bug_hunters (RPCs only, keyed by raver id); the super-admin awards or
-  // revokes it from a small button on any profile.
+  // Personal FAM Pin for ravers who helped find or fix a bug, shown in the
+  // profile's FAM Pins section (Vibe tab). Rows live in bug_hunters (RPCs
+  // only, keyed by raver id); the super-admin awards or revokes it from a
+  // small button under the profile handle.
   let bugHunterIds = new Set();        // raver ids from get_bug_hunters()
 
   async function loadBugHunters() {
@@ -13084,14 +13078,19 @@
     bugHunterIds = new Set(data.map(x => String(typeof x === 'string' ? x : x.get_bug_hunters)));
   }
 
-  function bugHunterBadgeHTML(r) {
-    if (!r) return '';
+  function bugHunterPinHTML(r) {
+    if (!r || !bugHunterIds.has(String(r.id))) return '';
+    return `
+            <div class="fam-pin fam-pin-sm earned profile-fam-pin" title="Bug Hunter">
+              <span>🐛</span>
+              <div class="profile-pin-tooltip">Bug Hunter<br><span class="text-hint-xs">Helped squash a RaveFAM bug</span></div>
+            </div>`;
+  }
+
+  function bugHunterAdminHTML(r) {
+    if (!r || !isSuperAdminUser) return '';
     const has = bugHunterIds.has(String(r.id));
-    const badge = has ? `<div class="bug-hunter-badge" title="Helped squash a RaveFAM bug">🐛 Bug Hunter</div>` : '';
-    const admin = isSuperAdminUser
-      ? ` <button class="bug-hunter-admin" onclick="toggleBugHunter('${escJsAttr(r.id)}', ${!has})">${has ? 'Revoke Bug Hunter' : '+ Bug Hunter'}</button>`
-      : '';
-    return badge + admin;
+    return `<button class="bug-hunter-admin" onclick="toggleBugHunter('${escJsAttr(r.id)}', ${!has})">${has ? 'Revoke Bug Hunter pin' : '+ Bug Hunter pin'}</button>`;
   }
 
   async function toggleBugHunter(raverId, on) {
@@ -13102,7 +13101,7 @@
       return;
     }
     on ? bugHunterIds.add(String(raverId)) : bugHunterIds.delete(String(raverId));
-    showToast(on ? '🐛 Bug Hunter badge awarded' : 'Bug Hunter badge revoked');
+    showToast(on ? '🐛 Bug Hunter pin awarded' : 'Bug Hunter pin revoked');
     openProfile(raverId);
   }
 
@@ -37935,8 +37934,9 @@
 
       ${(() => {
         const myPins = raverAchievements.filter(a => String(a.raver_id) === String(r.id));
-        if (!myPins.length) return '';
-        const pinItems = myPins.map(a => {
+        const bugPin = bugHunterPinHTML(r);
+        if (!myPins.length && !bugPin) return '';
+        const pinItems = bugPin + myPins.map(a => {
           const def = BADGE_DEFINITIONS.find(b => b.id === a.badge_id);
           if (!def) return '';
           const crewForBadge = crews.find(c => String(c.id) === String(a.crew_id));
@@ -38141,7 +38141,7 @@
             </div>` : ''}
           <div class="profile-handle">${escHtml(r.handle)}</div>
           ${foundingTesterBadgeHTML(r)}
-          ${bugHunterBadgeHTML(r)}
+          ${bugHunterAdminHTML(r)}
           ${perms.editLocation
             ? `<div class="profile-base-line">📍 <span id="ief-wrap-${r.id}-base" class="ief-wrap">${inlineEditDisplay(r.id, 'base', r.base)}</span></div>`
             : perms.baseVisible
