@@ -1224,7 +1224,17 @@
   .marquee-crew.compact { padding: 4px 18px 12px; }
   .marquee-crew.compact .going-avatars { align-items: flex-start; gap: 8px; }
   /* 6 cells per row on a phone card: 15 people + "+N" fills 3 rows at most */
-  .going-person { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 40px; flex-shrink: 0; }
+  .going-person { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; width: 40px; flex-shrink: 0; }
+  /* Top-right status badge: ✓ going, ? interested (bottom-right is the vibe badge) */
+  .going-status-badge {
+    position: absolute; top: -4px; right: -3px; z-index: 6;
+    width: 16px; height: 16px; border-radius: 50%; box-sizing: border-box;
+    display: flex; align-items: center; justify-content: center;
+    font-family: 'Outfit', sans-serif; font-size: 0.58rem; font-weight: 900; line-height: 1;
+    border: 2px solid var(--surface); pointer-events: none;
+  }
+  .going-status-badge.going { background: var(--neon-green); color: var(--bg); }
+  .going-status-badge.interested { background: var(--surface2); color: var(--neon-cyan); box-shadow: inset 0 0 0 1.5px var(--neon-cyan); }
   .going-person .going-avatar { width: 34px; height: 34px; }
   .going-person .going-avatar,
   .going-person .going-avatar.row-end { margin-right: 0; }
@@ -11910,7 +11920,7 @@
 
   // App version shown in Settings — bump on every meaningful change and
   // keep in sync with the "version" field in package.json.
-  const APP_VERSION = '2.75.1';
+  const APP_VERSION = '2.75.2';
 
   // ===== SUPABASE INIT =====
   const SUPA_URL  = 'https://tvpgopciioqbqmjjjigh.supabase.co';
@@ -40893,7 +40903,7 @@
   // chips. Shared by the Raves tab marquee card and the Rave Focus popup.
   // opts.compact (Raves tab card): counts line on top, then first names under
   // each avatar wrapping over up to ~3 rows (going first, then interested,
-  // told apart by ring color and a muted name), capped at RAVE_CARD_CREW_MAX with a "+N" bubble, no label.
+  // told apart by a ✓ / ? status badge, ring color and a muted name), capped at RAVE_CARD_CREW_MAX with a "+N" bubble, no label.
   const RAVE_CARD_CREW_MAX = 15;
   function raveCrewSectionHTML(f, goers, interestedPeople, opts = {}) {
     const compact = !!opts.compact;
@@ -40932,7 +40942,10 @@
       const avatarHtml = `<div class="avatar going-avatar ${ring}${isLast ? ' row-end' : ''}" style="background:${bg};" data-raver-id="${w.id}" role="button" tabindex="0" aria-label="View ${escHtml(dn)}'s profile" onclick="event.stopPropagation(); openProfile(this.dataset.raverId, false, 'members')" title="${escHtml(dn)}">${inner}${bubbleHtml}${badgeHtml}</div>`;
       if (!compact) return avatarHtml;
       const firstName = w.isYou ? 'You' : dn.split(' ')[0];
-      return `<div class="going-person ${ring}">${avatarHtml}<span class="going-person-name">${escHtml(firstName)}</span></div>`;
+      // Status badge sits on the cell, not the avatar: photo avatars clip overflow.
+      const isGoing = ring === 'ring-going';
+      const statusBadge = `<span class="going-status-badge ${isGoing ? 'going' : 'interested'}" aria-hidden="true">${isGoing ? '✓' : '?'}</span>`;
+      return `<div class="going-person ${ring}">${avatarHtml}${statusBadge}<span class="going-person-name">${escHtml(firstName)}</span></div>`;
     }).join('') + (hiddenCount > 0 ? `<div class="going-person"><div class="avatar going-avatar going-more">+${hiddenCount}</div><span class="going-person-name">more</span></div>` : '');
 
     const countChips = [];
