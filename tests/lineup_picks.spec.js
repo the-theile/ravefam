@@ -1290,8 +1290,8 @@ test.describe('Lineup Explorer 4c-2 — artist pages', () => {
     await expect(page).toHaveTitle('Kaskade — Upcoming Festivals & Set Times | RaveFAM');
     // Breakaway Utah (Oct 2–3) is over by Oct 5. This reads the real generated
     // artist page, so a Lineup Explorer rebuild that books Kaskade somewhere new
-    // (PROPER NYE/NYD, Dec 2026 rebuild) means updating this list.
-    await expect(page.locator('#arFests .ar-fest-name')).toHaveText(['EDC Colombia 2026', 'EDC Orlando 2026', 'PROPER NYE/NYD 2026']);
+    // (PROPER NYE/NYD and Electric Forest 2027, Dec 2026 rebuilds) means updating this list.
+    await expect(page.locator('#arFests .ar-fest-name')).toHaveText(['EDC Colombia 2026', 'EDC Orlando 2026', 'PROPER NYE/NYD 2026', 'Electric Forest 2027']);
     await expect(page.locator('.ar-sec h3')).toHaveText('Past');
     await expect(page.locator('.ar-fest.is-past .ar-fest-name')).toHaveText('Breakaway Utah 2026');
     await expect(page.locator('.ar-fest-name', { hasText: 'EDC Orlando 2026' })).toHaveAttribute('href', '/lineup-explorer/edc-orlando-2026?q=Kaskade');
@@ -1305,7 +1305,7 @@ test.describe('Lineup Explorer 4c-2 — artist pages', () => {
     await expect(page.locator('.lp-hub')).toHaveCount(0);
     const ld = JSON.parse(await page.locator('script[type="application/ld+json"]').first().textContent());
     expect(ld).toMatchObject({ '@type': 'MusicGroup', name: 'Kaskade' });
-    expect(ld.event.map(e => e.name)).toEqual(['Breakaway Utah 2026', 'EDC Colombia 2026', 'EDC Orlando 2026', 'PROPER NYE/NYD 2026']);
+    expect(ld.event.map(e => e.name)).toEqual(['Breakaway Utah 2026', 'EDC Colombia 2026', 'EDC Orlando 2026', 'PROPER NYE/NYD 2026', 'Electric Forest 2027']);
     expect(errors).toEqual([]);
   });
 
