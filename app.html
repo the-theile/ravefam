@@ -7197,7 +7197,28 @@
   html.is-android .freq-nav-bar,
   html.is-android .freq-nav-core,
   html.is-android .eq-bar { animation: none; }
-  html.is-android .freq-nav-core { filter: drop-shadow(0 0 5px var(--neon-green)); }
+  /* Konstantin's S26 bisect (?gfx=, Dec 2026): blur alone brings the flicker
+     back, every other group alone is clean. So no blur-type filters on Android
+     at all: every backdrop-filter, plus the decorative drop-shadow/blur glows.
+     Overlays all sit on 0.7+ alpha fills, so they read fine without it.
+     Functional filters (grayscale, map invert) and .crew-feed-preview-blur
+     (hides locked content) are left alone. */
+  html.is-android *, html.is-android *::before, html.is-android *::after {
+    backdrop-filter: none !important; -webkit-backdrop-filter: none !important;
+  }
+  html.is-android .logo-mark,
+  html.is-android .freq-nav-core,
+  html.is-android .nav-tab.active .tab-icon svg,
+  html.is-android .crew-ticket,
+  html.is-android .crew-ticket.is-past,
+  html.is-android .es-icon,
+  html.is-android .achievement-feed-badge-emoji,
+  html.is-android .stats-personality-emoji,
+  html.is-android .stats-stamp-icon,
+  html.is-android .stats-empty-icon,
+  html.is-android .landing-headline-grad { filter: none !important; }
+  html.is-android .logo-mark circle[filter],
+  html.is-android .wr-glow { display: none; }
   html.is-android .nav-tab .rm-tab-dot { animation: none; box-shadow: 0 0 6px var(--neon-pink); }
   html.is-android .crew-card.is-live {
     animation: none;
@@ -11873,7 +11894,7 @@
 
   // App version shown in Settings — bump on every meaningful change and
   // keep in sync with the "version" field in package.json.
-  const APP_VERSION = '2.71.0';
+  const APP_VERSION = '2.71.1';
 
   // ===== SUPABASE INIT =====
   const SUPA_URL  = 'https://tvpgopciioqbqmjjjigh.supabase.co';
