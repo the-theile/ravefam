@@ -1223,6 +1223,7 @@
   /* Rave card "Who's in" (compact): first names under avatars, no overlap */
   .marquee-crew.compact { padding: 4px 18px 12px; }
   .marquee-crew.compact .going-avatars { align-items: flex-start; gap: 8px; }
+  /* 6 cells per row on a phone card: 15 people + "+N" fills 3 rows at most */
   .going-person { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 40px; flex-shrink: 0; }
   .going-person .going-avatar { width: 34px; height: 34px; }
   .going-person .going-avatar,
@@ -1232,7 +1233,6 @@
     font-size: 0.66rem; color: var(--text);
   }
   .going-person.ring-interested .going-person-name { color: var(--muted); }
-  .going-person-divider { width: 1px; align-self: stretch; background: rgba(var(--white-rgb),0.1); flex-shrink: 0; }
   .going-avatar.going-more {
     display: flex; align-items: center; justify-content: center;
     background: var(--surface2); color: var(--muted);
@@ -1240,7 +1240,7 @@
     cursor: default;
   }
   .going-avatar.going-more:hover { transform: none; }
-  .going-counts { margin-left: auto; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; padding-top: 4px; }
+  .going-counts { display: flex; gap: 12px; margin-bottom: 8px; }
   .going-counts .going-count-inline { margin-left: 0; }
 
   /* Rave card plan checklist (ticket-stub style) — opens that crew's Rave Plan */
@@ -11910,7 +11910,7 @@
 
   // App version shown in Settings — bump on every meaningful change and
   // keep in sync with the "version" field in package.json.
-  const APP_VERSION = '2.75.0';
+  const APP_VERSION = '2.75.1';
 
   // ===== SUPABASE INIT =====
   const SUPA_URL  = 'https://tvpgopciioqbqmjjjigh.supabase.co';
@@ -40891,10 +40891,10 @@
 
   // "Who's in" block — avatars with vibe bubbles/rings + going/interested count
   // chips. Shared by the Raves tab marquee card and the Rave Focus popup.
-  // opts.compact (Raves tab card): first names under each avatar, going and
-  // interested split by a divider, capped at RAVE_CARD_CREW_MAX with a "+N"
-  // bubble, and no "Who's in" label.
-  const RAVE_CARD_CREW_MAX = 4;
+  // opts.compact (Raves tab card): counts line on top, then first names under
+  // each avatar wrapping over up to ~3 rows (going first, then interested,
+  // told apart by ring color and a muted name), capped at RAVE_CARD_CREW_MAX with a "+N" bubble, no label.
+  const RAVE_CARD_CREW_MAX = 15;
   function raveCrewSectionHTML(f, goers, interestedPeople, opts = {}) {
     const compact = !!opts.compact;
     const you = squad.find(r => r.isYou);
@@ -40932,9 +40932,7 @@
       const avatarHtml = `<div class="avatar going-avatar ${ring}${isLast ? ' row-end' : ''}" style="background:${bg};" data-raver-id="${w.id}" role="button" tabindex="0" aria-label="View ${escHtml(dn)}'s profile" onclick="event.stopPropagation(); openProfile(this.dataset.raverId, false, 'members')" title="${escHtml(dn)}">${inner}${bubbleHtml}${badgeHtml}</div>`;
       if (!compact) return avatarHtml;
       const firstName = w.isYou ? 'You' : dn.split(' ')[0];
-      const prev = crewEntries[idx - 1];
-      const divider = prev && prev.ring !== ring ? '<div class="going-person-divider" aria-hidden="true"></div>' : '';
-      return `${divider}<div class="going-person ${ring}">${avatarHtml}<span class="going-person-name">${escHtml(firstName)}</span></div>`;
+      return `<div class="going-person ${ring}">${avatarHtml}<span class="going-person-name">${escHtml(firstName)}</span></div>`;
     }).join('') + (hiddenCount > 0 ? `<div class="going-person"><div class="avatar going-avatar going-more">+${hiddenCount}</div><span class="going-person-name">more</span></div>` : '');
 
     const countChips = [];
@@ -40942,7 +40940,8 @@
     if (interestedPeople.length) countChips.push(`<span class="going-count-inline cyan">${interestedPeople.length} interested</span>`);
     if (compact && crewEntries.length) {
       return `<div class="marquee-crew compact">
-          <div class="going-avatars">${crewAvatarsHTML}<div class="going-counts">${countChips.join('')}</div></div>
+          <div class="going-counts">${countChips.join('')}</div>
+          <div class="going-avatars">${crewAvatarsHTML}</div>
          </div>`;
     }
     return crewEntries.length
