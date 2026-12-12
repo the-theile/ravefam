@@ -82,6 +82,8 @@
      stub pattern in tests/helpers.js, then run the suite. -->
 <script src="supabase-2.117.3.min.js"></script>
 <script defer src="qrcode.min.js"></script>
+<!-- Offline set alerts (iOS app): window.RFSetAlerts. No-op on the web. -->
+<script defer src="native-set-alerts.js"></script>
 <!-- html2canvas (share cards) and Cropper.js (totem crop) load on first use:
      see ensureHtml2Canvas / ensureCropper. Every launch paid for them before. -->
 <style>
@@ -11936,7 +11938,7 @@
 
   // App version shown in Settings — bump on every meaningful change and
   // keep in sync with the "version" field in package.json.
-  const APP_VERSION = '2.76.1';
+  const APP_VERSION = '2.77.0';
 
   // ===== SUPABASE INIT =====
   const SUPA_URL  = 'https://tvpgopciioqbqmjjjigh.supabase.co';
@@ -12966,7 +12968,9 @@
   async function saveNativePushToken() {
     if (!currentUser || !_nativePushToken) return;
     const { data, error } = await sb.rpc('register_device_push_token', { p_token: _nativePushToken, p_platform: 'ios' });
-    if (error || !data?.ok) console.error('native push: token save failed', error || data);
+    if (error || !data?.ok) { console.error('native push: token save failed', error || data); return; }
+    // Offline set alerts ack with this token (send-set-reminders skips this phone).
+    if (window.RFSetAlerts) { window.RFSetAlerts.rememberToken(_nativePushToken); window.RFSetAlerts.sync(sb, _nativePushToken); }
   }
 
   // Tapped notification: Huddle pushes carry crewId/roomId/messageId, lineup
@@ -13008,6 +13012,19 @@
       // A cold start can deliver this before login finishes; wait for it.
       // actionId is 'tap' for a plain tap, or a long-press button (rc_in, …).
       const go = () => openFromNativePush(notification && notification.data, actionId);
+      if (currentUser) go();
+      else { const t = setInterval(() => { if (currentUser) { clearInterval(t); go(); } }, 500); setTimeout(() => clearInterval(t), 30000); }
+    });
+  }
+
+  // Offline set alerts (native-set-alerts.js) are local notifications, not
+  // pushes: a tap carries the same url in extra. Builds without
+  // @capacitor/local-notifications skip this.
+  const NativeLocalAlerts = IS_NATIVE_APP && (!window.Capacitor.isPluginAvailable || window.Capacitor.isPluginAvailable('LocalNotifications'))
+    && window.Capacitor.Plugins && window.Capacitor.Plugins.LocalNotifications;
+  if (NativeLocalAlerts) {
+    NativeLocalAlerts.addListener('localNotificationActionPerformed', ({ actionId, notification }) => {
+      const go = () => openFromNativePush(notification && notification.extra, actionId);
       if (currentUser) go();
       else { const t = setInterval(() => { if (currentUser) { clearInterval(t); go(); } }, 500); setTimeout(() => clearInterval(t), 30000); }
     });
@@ -13964,6 +13981,9 @@
     localStorage.removeItem('pendingPicksHandoff');
     localStorage.removeItem('pendingInviteRaver');
     localStorage.removeItem('pendingConnectCode');
+    // Offline set alerts: cancel this account's local alerts first (needs the
+    // session for the empty ack). Never blocks sign-out.
+    if (window.RFSetAlerts) { try { await window.RFSetAlerts.clear(sb, _nativePushToken); } catch (e) {} }
     await forgetNativePushToken();
     syncNativeAppBadge(0);
     await clearCountdownWidget();
@@ -16310,6 +16330,7 @@
     _shareInboxReady = true;
     if (!deepLink) checkShareInbox();
     syncCountdownWidget(true);
+    refreshSetAlerts();
     initRealms();
     // Launch first-time setup (genre/handle wizard) unless a claim/join is still
     // pending — in that case the claim preview is showing and setup runs after
@@ -19957,12 +19978,83 @@
       const { data, error } = await sb.rpc('set_set_reminders', { p_festival_id: f.id, p_on: true, p_sets: list });
       if (error || !data?.ok) { toastError("Couldn't turn on set reminders. Try again.", error); return; }
       _reminderOptinFestIds.add(String(f.id));
-      showToast(`🔔 We'll ping you 15 min before ${list.length === 1 ? 'your set' : `each of your ${list.length} sets`}`);
+      rememberSetReminderSig(f.id, list);
+      // iOS app with offline alerts: the phone itself fires them, signal or not.
+      const offline = !!(window.RFSetAlerts && window.RFSetAlerts.available());
+      showToast(`🔔 We'll ping you 15 min before ${list.length === 1 ? 'your set' : `each of your ${list.length} sets`}${offline ? ', even with no signal' : ''}`);
+      if (offline) window.RFSetAlerts.sync(sb, _nativePushToken, { now: true });
       renderEvents();
     } finally {
       _remindBusy = false;
     }
   }
+
+  // Fest-week resync: a set time the lineup scout moves only reaches
+  // set_reminders when the member next opens the explorer. On boot and when
+  // the app comes back, re-send the list for 🔔 festivals running from
+  // yesterday to a week out if it changed since we last sent it (signature in
+  // localStorage, like the explorer's remindSig), then mirror the rows as
+  // offline alerts in the iOS app (native-set-alerts.js).
+  const SET_REMINDER_SIG_KEY = 'rf_set_remind_sig';
+  const SET_ALERTS_FOREGROUND_GAP_MS = 2 * 60 * 1000;
+  let _setAlertsBusy = false, _setAlertsAt = 0;
+
+  function readSetReminderSigs() {
+    try {
+      const all = JSON.parse(localStorage.getItem(SET_REMINDER_SIG_KEY) || '{}');
+      return (all && currentUser && all.uid === currentUser.id && all.sigs) || {};
+    } catch (e) { return {}; }
+  }
+
+  function rememberSetReminderSig(festId, list) {
+    if (!currentUser) return;
+    const sigs = readSetReminderSigs();
+    sigs[String(festId)] = JSON.stringify(list);
+    try { localStorage.setItem(SET_REMINDER_SIG_KEY, JSON.stringify({ uid: currentUser.id, sigs })); } catch (e) {}
+  }
+
+  function festInReminderWindow(f) {
+    const start = festDate(f);
+    if (!start) return false;
+    const end = new Date(start); end.setDate(end.getDate() + festDayCount(f) - 1);
+    const from = daysUntil(start), to = daysUntil(end);
+    return to >= -1 && from <= 7;
+  }
+
+  async function resyncFestWeekReminders() {
+    // Only from a fresh load: a list built from the offline snapshot or a
+    // half-loaded squad could drop sets the member still wants.
+    if (!currentUser || !_loadAllDataEverOk || _showingOfflineSnapshot || navigator.onLine === false) return;
+    if (!_reminderOptinsLoaded) { _reminderOptinsLoaded = true; await refreshFestNudgeState(); }
+    const sigs = readSetReminderSigs();
+    for (const id of _reminderOptinFestIds) {
+      const f = festivals.find(x => String(x.id) === id);
+      if (!f || !festInReminderWindow(f)) continue;
+      let list;
+      try { list = await buildSetReminderList(f); } catch (e) { continue; }
+      // Never let an empty build wipe the server's list; 🔔 off is explicit.
+      if (!list.length || JSON.stringify(list) === sigs[id]) continue;
+      const { data, error } = await sb.rpc('set_set_reminders', { p_festival_id: f.id, p_on: true, p_sets: list });
+      if (!error && data?.ok) rememberSetReminderSig(f.id, list);
+      else console.warn('set reminders: fest-week resync failed', error || data);
+    }
+  }
+
+  async function refreshSetAlerts(opts = {}) {
+    if (!currentUser || _setAlertsBusy) return;
+    if (opts.foreground && Date.now() - _setAlertsAt < SET_ALERTS_FOREGROUND_GAP_MS) return;
+    _setAlertsBusy = true;
+    _setAlertsAt = Date.now();
+    try {
+      await resyncFestWeekReminders();
+      if (window.RFSetAlerts) await window.RFSetAlerts.sync(sb, _nativePushToken, { now: true });
+    } catch (e) {
+      console.warn('set reminders: refresh failed', e);
+    } finally {
+      _setAlertsBusy = false;
+    }
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshSetAlerts({ foreground: true }); });
 
   if (IS_NATIVE_APP) {
     // Capture phase: some explorer buttons stopPropagation() to keep row taps out.

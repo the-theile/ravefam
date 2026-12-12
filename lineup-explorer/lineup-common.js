@@ -2967,6 +2967,44 @@
     });
   }
 
+  // Offline set alerts (iOS app only): /native-set-alerts.js mirrors the
+  // member's set reminders as local notifications that fire with no signal
+  // (see that file). Injected here so the generated pages don't change. A tap
+  // carries the same path as the push, in extra.url.
+  var NativeLocalAlerts = NativePush && (!window.Capacitor.isPluginAvailable || window.Capacitor.isPluginAvailable("LocalNotifications"))
+    && window.Capacitor.Plugins.LocalNotifications;
+  if (NativeLocalAlerts) {
+    NativeLocalAlerts.addListener("localNotificationActionPerformed", function (ev) {
+      var d = (ev && ev.notification && ev.notification.extra) || {};
+      if (d.url) location.href = d.url;
+    });
+  }
+  var setAlertsQ = null;
+  function withSetAlerts(fn) {
+    if (!NativePush) return;
+    if (window.RFSetAlerts) { fn(window.RFSetAlerts); return; }
+    if (!setAlertsQ) {
+      setAlertsQ = [];
+      var sc = document.createElement("script");
+      sc.src = "/native-set-alerts.js";
+      sc.onload = function () {
+        var q = setAlertsQ || [];
+        setAlertsQ = [];
+        if (window.RFSetAlerts) q.forEach(function (f) { f(window.RFSetAlerts); });
+      };
+      sc.onerror = function () { setAlertsQ = null; };  // offline: try again next time
+      document.head.appendChild(sc);
+    }
+    setAlertsQ.push(fn);
+  }
+  function syncSetAlerts() {
+    withSetAlerts(function (A) {
+      if (!A.available()) return;
+      window.LineupMember.client(function (sb) { A.sync(sb); });
+    });
+  }
+  function offlineAlertsOn() { return !!(window.RFSetAlerts && window.RFSetAlerts.available()); }
+
   function ensureNativePush(cb) {
     NativePush.checkPermissions().then(function (p) {
       return p.receive === "prompt" || p.receive === "prompt-with-rationale" ? NativePush.requestPermissions() : p;
@@ -2979,6 +3017,7 @@
       var done = false;
       var finish = function (ok) { if (!done) { done = true; cb(ok); } };
       NativePush.addListener("registration", function (t) {
+        withSetAlerts(function (A) { A.rememberToken(t.value); });
         window.LineupMember.client(function (sb) {
           sb.rpc("register_device_push_token", { p_token: t.value, p_platform: "ios" }).then(function (res) {
             var ok = !!(res && res.data && res.data.ok);
@@ -3043,10 +3082,11 @@
           remindSig = on ? JSON.stringify(list) : null;
           if (on) {
             logEvent("reminder_enabled", { slug: slug, n: d.n || 0 });
-            toast("🔔 We'll ping you 15 min before each set.");
+            toast(offlineAlertsOn() ? "🔔 We'll ping you 15 min before each set, even with no signal." : "🔔 We'll ping you 15 min before each set.");
           } else {
             toast("🔕 Set reminders off.");
           }
+          syncSetAlerts();
           refresh();
         }, function () { btn.disabled = false; toast("⚠️ Couldn't update set reminders. Try again."); });
       });
@@ -3067,7 +3107,7 @@
     remindTimer = setTimeout(function () {
       window.LineupMember.client(function (sb) {
         sb.rpc("set_set_reminders", { p_festival_id: member.festival.id, p_on: true, p_sets: list }).then(function (res) {
-          if (res && res.data && res.data.ok) remindSig = sig;
+          if (res && res.data && res.data.ok) { remindSig = sig; syncSetAlerts(); }
         }, noop);
       });
     }, 1500);
@@ -3433,6 +3473,7 @@
           memberLoaded = true;
           refresh();
           keepOffline();
+          syncSetAlerts();
           if (voteIntent && votes && (votes.crews || []).length) {
             var vi = voteIntent;
             voteIntent = null;
