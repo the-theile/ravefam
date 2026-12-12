@@ -106,15 +106,20 @@ async function sendOne(token: string, m: ApnsMessage): Promise<{ ok: boolean; go
 
 // Sends to every iPhone the user has registered. Returns how many devices
 // accepted it; expired tokens are deleted so they aren't retried.
-export async function sendToUserDevices(sb: any, userId: string, m: ApnsMessage): Promise<{ sent: number; failed: number; devices: number }> {
-  if (apnsConfigError()) return { sent: 0, failed: 0, devices: 0 };
+// excludeTokens: phones that already hold this alert as a local notification
+// (send-set-reminders, set_reminder_device_acks); counted as skipped, not sent.
+export async function sendToUserDevices(
+  sb: any, userId: string, m: ApnsMessage, excludeTokens?: Set<string>,
+): Promise<{ sent: number; failed: number; skipped: number; devices: number }> {
+  if (apnsConfigError()) return { sent: 0, failed: 0, skipped: 0, devices: 0 };
   const { data: rows } = await sb.from("device_push_tokens").select("token").eq("user_id", userId);
   if (rows?.length && m.huddleBadge) {
     const { data: unread, error } = await sb.rpc("huddle_unread_count", { p_user: userId });
     if (!error && typeof unread === "number") m = { ...m, badge: unread };
   }
-  let sent = 0, failed = 0;
+  let sent = 0, failed = 0, skipped = 0;
   for (const { token } of rows ?? []) {
+    if (excludeTokens?.has(token)) { skipped++; continue; }
     try {
       const r = await sendOne(token, m);
       if (r.ok) sent++;
@@ -127,5 +132,5 @@ export async function sendToUserDevices(sb: any, userId: string, m: ApnsMessage)
       console.warn("apns send threw", err);
     }
   }
-  return { sent, failed, devices: (rows ?? []).length };
+  return { sent, failed, skipped, devices: (rows ?? []).length };
 }

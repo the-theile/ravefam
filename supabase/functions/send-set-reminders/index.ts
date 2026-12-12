@@ -12,6 +12,13 @@
 //
 // web-push via `npm:` and lazy VAPID setup for the same reasons as
 // send-mention-push (see its header).
+//
+// Offline set alerts: the iOS app also schedules each reminder as a local
+// notification (native-set-alerts.js) and acks the ones it holds in
+// set_reminder_device_acks. Those phones are skipped for APNs here, so the
+// alert comes once, from the phone, even with no signal. The APNs collapse id
+// is the local notification's id (700000000 + reminder id), so if the ack never
+// reached us iOS should show one alert, not two.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { requireServiceRole } from "../_shared/require-service-role.ts";
 import webpush from "npm:web-push@3.6.7";
@@ -46,6 +53,10 @@ function ensureVapid(): string | null {
     return vapidError;
   }
 }
+
+// Local notification id on the phone for a reminder (native-set-alerts.js
+// ID_BASE); used as the APNs collapse id so the two can replace each other.
+const LOCAL_ALERT_ID_BASE = 700000000;
 
 type Reminder = {
   id: number;
@@ -112,6 +123,22 @@ Deno.serve(async (req) => {
     }
   }
 
+  // Phones that already hold the alert locally (see header), by reminder.
+  const ackedByReminder = new Map<number, Set<string>>();
+  if (reminders.length) {
+    const { data: acks, error: ackErr } = await sb
+      .from("set_reminder_device_acks")
+      .select("reminder_id, token")
+      .in("reminder_id", reminders.map((r) => r.id));
+    // No acks (or the table isn't there yet): send to every phone, as before.
+    if (ackErr) console.warn("send-set-reminders: ack lookup failed", ackErr);
+    for (const a of acks ?? []) {
+      const set = ackedByReminder.get(a.reminder_id) ?? new Set<string>();
+      set.add(a.token);
+      ackedByReminder.set(a.reminder_id, set);
+    }
+  }
+
   let sent = 0, skipped = 0, failed = 0;
   for (const r of reminders) {
     try {
@@ -126,7 +153,11 @@ Deno.serve(async (req) => {
       });
       // iOS app devices (APNs) alongside web-push subscriptions.
       const { title, body, url } = JSON.parse(payload);
-      const native = await sendToUserDevices(sb, r.user_id, { title, body, data: { url }, collapseId: `set-${r.id}`, ttlSeconds: 900 });
+      const native = await sendToUserDevices(
+        sb, r.user_id,
+        { title, body, data: { url }, collapseId: String(LOCAL_ALERT_ID_BASE + r.id), ttlSeconds: 900 },
+        ackedByReminder.get(r.id),
+      );
       if (!subs.length && !native.devices) {
         await setStatus(r.id, "skipped", "no_subscription");
         skipped++;
@@ -153,6 +184,7 @@ Deno.serve(async (req) => {
 
       if (userSent) { await setStatus(r.id, "sent"); sent++; }
       else if (userFailed) { await setStatus(r.id, "failed", "send_failed"); failed++; }
+      else if (native.skipped > 0) { await setStatus(r.id, "skipped", "local"); skipped++; }  // the phone fires it
       else { await setStatus(r.id, "skipped", "all_subscriptions_expired"); skipped++; }
     } catch (err) {
       await setStatus(r.id, "failed", String(err));
