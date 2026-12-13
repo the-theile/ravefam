@@ -33,6 +33,16 @@ async function stubMapFetch(page) {
       const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
       return { data: new Blob([bytes], { type: 'application/octet-stream' }), error: null };
     } };
+    // Like the real approve_map_candidate, mark the finding approved so the
+    // dashboard's reload no longer lists it.
+    const rpc = sb.rpc.bind(sb);
+    sb.rpc = (fn, args) => {
+      if (fn === 'approve_map_candidate') {
+        const row = (window.__store.lineup_candidates || []).find(r => r.id === args.p_id);
+        if (row) row.status = 'approved';
+      }
+      return rpc(fn, args);
+    };
     sb.storage = { from(bucket) { return {
       upload(path, blob, opts) { window.__uploads.push({ bucket, path, type: blob.type, upsert: opts && opts.upsert }); return Promise.resolve({ data: { path }, error: null }); },
       getPublicUrl(path) { return { data: { publicUrl: `https://tvpgopciioqbqmjjjigh.supabase.co/storage/v1/object/public/${bucket}/${path}` } }; },
