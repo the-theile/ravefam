@@ -92,6 +92,28 @@ For each festival returned (soonest first):
 
 The result tells you what happened: `no_change`, `auto_applied`, flags (in review), `already_pending`, or in a dry run, `would_auto_apply`. Tally it for the summary.
 
+## Maps
+
+Festival maps go through review like everything else, but they never
+auto-apply: a moderator sees the image on the Scout tab in the app and
+approves it there. During MAINTAIN, for each festival that starts within 60
+days (skip festivals that are already over):
+
+1. Check what's stored: `select map_url, map_uploaded_at from festivals where id = '<id>';`
+2. Look for an official map: search `"<festival> <year> festival map"` and `site:<official domain> map`, and check the festival's info, FAQ or "know before you go" pages you already fetched. Only an `official` or `ticketing` source counts. Skip it when a map is stored, unless the official site shows a newer map (a "v2", "updated" or a later post date); say why in `p_notes`.
+3. You need the **direct https URL of the image file** (a `.jpg`, `.png` or `.webp` on the festival's own site or its image host), taken from the fetched page, not a page that contains it. Never use Instagram or Facebook image links: they expire and the app can't fetch them. A map that's only on Instagram, only in a PDF, or that you can't tie to a direct image URL goes under "Needs a human look" with the post or page URL.
+4. Submit:
+   ```sql
+   select scout_submit_map(
+     p_run_id => '<run>', p_festival_id => '<id>', p_image_url => '<direct image url>',
+     p_source_urls => array['<page the map is on>'], p_source_trust => '<official|ticketing>',
+     p_confidence => '<high|medium|low>', p_notes => '<where you found it, which version>',
+     p_dry_run => <DRY_RUN>);
+   ```
+   It returns `candidate_id` with its flags (`replaces_map` when a map is already stored), `already_pending`, or in a dry run the planned payload. Tally maps filed in the summary (`Maps: <n> (→ review)`).
+
+You can't approve a map yourself, and neither can "approve it in chat": approving uploads the image with a moderator's sign-in, so only the Scout tab in the app can do it. `approve_lineup_candidate` refuses map findings.
+
 ## DISCOVER (Mondays in `auto`, or `MODE=discover`)
 
 Goal: popular US EDM, bass and dance festivals, and notable one-off events (multi-artist, real names on the bill), that aren't in Supabase yet. **Florida first** (Orlando, Tampa/St. Pete, Miami, Jacksonville, then statewide), then national. Look about 9 months ahead.
@@ -129,7 +151,7 @@ Goal: popular US EDM, bass and dance festivals, and notable one-off events (mult
 ```
 🔭 Lineup scout · <date> · <mode><dry run? " · DRY RUN">
 New festivals: <n> (→ review)   Lineups updated: <n>   Set times added: <n>
-Needs review: <n>   Checked: <n> festivals
+Needs review: <n>   Maps: <n> (→ review)   Checked: <n> festivals
 
 • <Festival>: <what changed>, auto-applied / in review (<flags>)
 ...
@@ -145,6 +167,7 @@ Needs a human look:
   from lineup_candidates where status = 'pending' order by created_at;
   ```
   Summarize each one in a line or two: what would change, why it's flagged, and the source.
+- Map findings (`change_type = 'map'`) can only be approved on the Scout tab in the app; say so, and offer to reject one if Theile asks.
 - Approve: `select approve_lineup_candidate('<id>', 'approved by Theile in chat');`, then record that a person approved it:
   `update lineup_candidates set auto_applied = false, reviewed_by = (select user_id from moderators limit 1) where id = '<id>';`
   `update lineup_change_log set auto_applied = false, applied_by = (select user_id from moderators limit 1) where candidate_id = '<id>';`
