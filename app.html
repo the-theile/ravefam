@@ -11938,7 +11938,7 @@
 
   // App version shown in Settings — bump on every meaningful change and
   // keep in sync with the "version" field in package.json.
-  const APP_VERSION = '2.77.0';
+  const APP_VERSION = '2.78.0';
 
   // ===== SUPABASE INIT =====
   const SUPA_URL  = 'https://tvpgopciioqbqmjjjigh.supabase.co';
@@ -21975,6 +21975,7 @@
       body.innerHTML = renderSetTimeReportsHTML();
     } else if (modDashTab === 'scout') {
       body.innerHTML = renderScoutReviewHTML();
+      loadScoutMapPreviews();
     } else if (modDashTab === 'gifs') {
       renderModGifPackInto(body);
     } else if (modDashTab === 'guide') {
@@ -22167,6 +22168,7 @@
     venue_change: 'Venue change', cancellation: 'Cancellation', rebrand: 'Renamed',
     low_trust: 'Press source', low_confidence: 'Not high confidence',
     official_time: 'Would change an official time', source_conflict: 'Sources disagree',
+    replaces_map: 'Replaces current map',
   };
 
   async function dbLoadScoutReview() {
@@ -22220,6 +22222,7 @@
             <div class="event-name">${escHtml(c.festival_name)}${c.festival_year ? ` <span style="color:var(--muted);font-weight:500;">${escHtml(String(c.festival_year))}</span>` : ''}</div>
             <div class="event-meta"><span class="stats-pill cyan">${escHtml(c.change_type.replace(/_/g, ' '))}</span> ${flags}</div>
             ${scoutPayloadLines(c).map(l => `<div class="event-meta">${l}</div>`).join('')}
+            ${c.change_type === 'map' ? scoutMapPreviewHTML(c) : ''}
             <div class="event-meta" style="color:var(--muted);">Source (${escHtml(c.source_trust || '—')}, ${escHtml(c.confidence)}${c.confidence_score != null ? ' ' + escHtml(String(c.confidence_score)) : ''}): ${srcs || '—'}</div>
             ${c.notes ? `<div class="event-meta">“${escHtml(c.notes)}”</div>` : ''}
             <input type="text" class="form-input" id="scout-note-${escHtml(c.id)}" maxlength="200" placeholder="Note (optional)" aria-label="Review note" style="margin-top:8px;">
@@ -22263,6 +22266,8 @@
 
   async function reviewScoutCandidate(id, approve, btn) {
     if (!isModerator()) return;
+    const mapCand = approve && modScout.pending.find(c => c.id === id && c.change_type === 'map');
+    if (mapCand) return approveScoutMap(mapCand, btn);
     const note = (document.getElementById(`scout-note-${id}`)?.value || '').trim() || null;
     if (btn) btn.disabled = true;
     const { data, error } = await sb.rpc(approve ? 'approve_lineup_candidate' : 'reject_lineup_candidate', { p_id: id, p_review_note: note });
@@ -22271,6 +22276,91 @@
     showToast(approve ? (conflicts ? `Applied · ${conflicts} kept (higher-trust data)` : 'Applied · Explorer updates within the hour') : 'Finding rejected');
     modScout.pending = modScout.pending.filter(c => c.id !== id);
     renderModDashboard();
+  }
+
+  // ── Scout map findings ──
+  // The scout files maps with scout_submit_map(). The organizer's image is
+  // fetched through the fetch-map-image edge function (browsers can't read
+  // other sites' images), shown on the card, and on Approve compressed like
+  // a manual upload and saved to festival-maps under this moderator's session.
+  // approve_map_candidate then sets festivals.map_url as this moderator, so
+  // the moderator-only map trigger and bucket policies stay as they are.
+  // Each approval gets its own file name, so the old map file is never
+  // overwritten.
+  const scoutMapBlobs = {};  // candidate id -> Promise<{ blob, url }>
+
+  function fetchScoutMapBlob(id) {
+    if (scoutMapBlobs[id]) return scoutMapBlobs[id];
+    const p = (async () => {
+      const { data, error } = await sb.functions.invoke('fetch-map-image', { body: { candidate_id: id } });
+      if (error || !(data instanceof Blob)) throw error || new Error('No image returned');
+      const h = new Uint8Array(await data.slice(0, 12).arrayBuffer());
+      const type = (h[0] === 0xff && h[1] === 0xd8) ? 'image/jpeg'
+        : (h[0] === 0x89 && h[1] === 0x50) ? 'image/png'
+        : (h[8] === 0x57 && h[9] === 0x45 && h[10] === 0x42 && h[11] === 0x50) ? 'image/webp' : null;
+      if (!type) throw new Error('Not an image');
+      const blob = new Blob([data], { type });
+      return { blob, url: URL.createObjectURL(blob) };
+    })();
+    scoutMapBlobs[id] = p;
+    p.catch(() => { delete scoutMapBlobs[id]; });
+    return p;
+  }
+
+  function scoutMapPreviewHTML(c) {
+    const cur = c.payload && scoutSafeUrl(c.payload.current_map_url);
+    return `
+      <div id="scout-map-${escHtml(c.id)}" class="event-meta" style="margin-top:8px;color:var(--muted);">Loading map…</div>
+      ${cur ? `<div class="event-meta" style="color:var(--muted);">Replaces the <a href="${escHtml(cur)}" target="_blank" rel="noopener noreferrer">current map</a>. Meetup pins and My Spots on it may shift.</div>` : ''}`;
+  }
+
+  function loadScoutMapPreviews() {
+    for (const c of modScout.pending) {
+      if (c.change_type !== 'map') continue;
+      fetchScoutMapBlob(c.id).then(({ url }) => {
+        const el = document.getElementById(`scout-map-${c.id}`);
+        if (el) el.innerHTML = `<img src="${escHtml(url)}" alt="Map found for ${escHtml(c.festival_name)}" style="display:block;max-width:100%;max-height:340px;border-radius:10px;">`;
+      }).catch(err => {
+        console.error('scout map preview error', err);
+        const el = document.getElementById(`scout-map-${c.id}`);
+        if (el) el.textContent = "Couldn't load this image. Check the source link, or reject the finding.";
+      });
+    }
+  }
+
+  async function approveScoutMap(c, btn) {
+    if (!isModerator()) return;
+    if (c.payload && c.payload.current_map_url && !(btn && btn.dataset.confirmed)) {
+      showConfirm('Replace the map?', `${c.festival_name} already has a map. Meetup pins and My Spots placed on it may land in the wrong spot on the new one.`, 'Replace', () => {
+        if (btn) btn.dataset.confirmed = '1';
+        approveScoutMap(c, btn);
+      });
+      return;
+    }
+    const note = (document.getElementById(`scout-note-${c.id}`)?.value || '').trim() || null;
+    if (btn) btn.disabled = true;
+    showToast('Saving map…');
+    try {
+      const { blob: src, url: previewUrl } = await fetchScoutMapBlob(c.id);
+      const blob = await compressImageToBlob(src, 1600, 0.85);
+      const path = `festivals/${c.festival_id}-${Date.now()}.jpg`;
+      const { error: upErr } = await sb.storage.from('festival-maps').upload(path, blob, { cacheControl: '3600', upsert: false, contentType: 'image/jpeg' });
+      if (upErr) throw upErr;
+      const { data: pub } = sb.storage.from('festival-maps').getPublicUrl(path);
+      const { error } = await sb.rpc('approve_map_candidate', { p_id: c.id, p_map_url: pub.publicUrl, p_review_note: note });
+      if (error) throw error;
+      const f = getFestival(c.festival_id);
+      if (f) f.mapUrl = pub.publicUrl;
+      URL.revokeObjectURL(previewUrl);
+      delete scoutMapBlobs[c.id];
+      showToast('Map saved');
+      modScout.pending = modScout.pending.filter(x => x.id !== c.id);
+      renderModDashboard();
+    } catch (e) {
+      if (btn) { btn.disabled = false; delete btn.dataset.confirmed; }
+      if (/MAP_CHANGED/.test((e && e.message) || '')) toastError("This rave's map changed since the scout found this one. Reject it and the scout can check again");
+      else toastError('Could not save that map. Try again', e);
+    }
   }
 
   // ===== MOD DASHBOARD: Missing Genres tab =====
