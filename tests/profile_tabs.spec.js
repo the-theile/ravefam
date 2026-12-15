@@ -108,8 +108,9 @@ test.describe('profile tabs · quick edits', () => {
   test('the ⋯ menu opens and closes, and holds Report', async ({ page }) => {
     await bootAuthedApp(page);
     await page.evaluate(() => openProfile('r-kai'));
-    const more = page.locator('.profile-actions [aria-label="More actions"]');
-    const menu = page.locator('.profile-actions .profile-more-menu');
+    // ⋯ sits with the contact icons beside the avatar
+    const more = page.locator('.profile-hero-contacts [aria-label="More actions"]');
+    const menu = page.locator('.profile-hero-contacts .profile-more-menu');
     await expect(menu).toBeHidden();
     await more.click();
     await expect(menu).toBeVisible();

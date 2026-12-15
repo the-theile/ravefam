@@ -135,18 +135,19 @@ test.describe('the converted leaf controls', () => {
     expect(info.text.length).toBeGreaterThan(0);
   });
 
-  test('"+ Add nickname" is reachable when there is no nickname yet', async ({ page }) => {
+  test('the ✏️ beside the name is a reachable "Add nickname" button when there is no nickname yet', async ({ page }) => {
     await bootAuthedApp(page);
     await page.evaluate(() => openProfile('r-sam'));
     await page.waitForTimeout(400);
     const info = await page.evaluate(() => {
-      const el = document.querySelector('.ief-add-nickname');
+      const el = document.querySelector('.profile-name-wrap .ief-edit');
       if (!el) return null;
       el.focus();
-      return { tag: el.tagName, focused: document.activeElement === el };
+      return { tag: el.tagName, label: el.getAttribute('aria-label'), focused: document.activeElement === el };
     });
     test.skip(!info, 'nickname affordance not rendered for this raver');
     expect(info.tag).toBe('BUTTON');
+    expect(info.label).toBe('Add nickname');
     expect(info.focused).toBe(true);
   });
 });

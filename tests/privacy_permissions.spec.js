@@ -80,8 +80,8 @@ test.describe('privacy & permissions', () => {
     await page.evaluate(() => openProfile('r-kai'));
     await page.locator('#page-profile .profile-tab[data-tab="raves"]').click();
     const profileText = await page.locator('#page-profile').innerText();
-    expect(profileText).toContain('Location private');
-    expect(profileText).not.toContain('Based in Lisbon');
+    // A private location is simply left out of the header
+    expect(profileText).not.toContain('Lisbon');
     expect(profileText).toContain('keeps their RSVPs private');
     expect(profileText).not.toContain('Tomorrowland');
   });

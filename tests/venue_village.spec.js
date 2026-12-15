@@ -155,7 +155,7 @@ test.describe('Venue Directory · rave linking', () => {
     await expect(page.locator('#vn-detail-modal')).toContainText('Tomorrowland');
   });
 
-  test('a linked venue shows on its own line under location on the full card', async ({ page }) => {
+  test('a linked venue shows on the date line, apart from location, on the full card', async ({ page }) => {
     await bootAuthedApp(page, { data: seedWithOwnedFest() });
     await page.evaluate(async () => {
       const v = await dbAddVenue({ name: 'Card View Venue', location: '' });
@@ -166,9 +166,10 @@ test.describe('Venue Directory · rave linking', () => {
       switchTab('events');
       renderEvents();
     });
-    const venueLine = page.locator('.marquee-venue-line').first();
+    // Line 1 of the card is "Fri 11 Dec · 🏛️ Venue"; city/weather sit on the .marquee-meta line.
+    const venueLine = page.locator('.marquee-when').first();
     await expect(venueLine).toContainText('Card View Venue');
-    // The location/date line (the first .marquee-meta) shouldn't also carry the venue name.
+    // The location line (the first .marquee-meta) shouldn't also carry the venue name.
     const locationLine = await page.locator('.marquee-meta').first().textContent();
     expect(locationLine).not.toContain('Card View Venue');
   });

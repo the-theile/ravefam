@@ -106,12 +106,22 @@ Each native PR adds a line here; **After release** holds web changes that wait o
   `/countdown/<token>?json=1` every few hours and rolls the count over at local midnight
   - The new App ID needs the same App Groups capability (`group.com.myravefam.app`); same fix as above
     if the archive fails on provisioning
+- Offline set alerts (`@capacitor/local-notifications`, since 2.77.0): the app saves each "On deck"
+  set reminder on the phone as a local notification, so it fires 15 min before the set with no signal.
+  `native-set-alerts.js` mirrors the member's pending `set_reminders` (`get_my_set_reminders`), at most
+  the soonest 60 (iOS keeps 64 pending), and acks them (`ack_local_set_reminders`), so `send-set-reminders`
+  skips APNs to that phone. No new permission prompt, Info.plist key or entitlement. Web side no-ops on older builds
+  - Before this build: apply the two `20261212…` migrations (part 2 in the dashboard SQL editor) and
+    deploy `send-set-reminders` (with `_shared/apns.ts`)
+  - Test on TestFlight: pick a set ~20 min out, airplane mode, lock the phone: the alert fires on time.
+    With signal: exactly one alert. Move the set time or turn 🔔 off: the old alert is gone. Log out: none left
 - Rave Check long-press replies: `AppDelegate` registers the `RAVE_CHECK` notification category
   (I'm in / Maybe / Can't make it; each opens the app after unlock). `send-rave-check-push` already
   sets `aps.category`, and `openFromNativePush` in `app.html` saves the answer (since 2.48.0); older
   builds just show the plain notification
 
 **After release**
+- Marketing can say set alerts come "even with no signal", for the iOS app only (offline set alerts)
 - Re-add `/lineup-explorer` and `/lineup-explorer/*` to `.well-known/apple-app-site-association`
   (removed in #387: older builds bounce those links to Safari)
 - Move "Delete my account" from the Settings hub into Settings → Account & login

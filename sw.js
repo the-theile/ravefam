@@ -1,4 +1,4 @@
-const CACHE = 'ravefam-v13';
+const CACHE = 'ravefam-v14';
 // jsQR is no longer precached — the app fetches it on demand, and only on
 // browsers without BarcodeDetector, so precaching it cost every install ~250KB
 // for a decoder most never use. The cache-first handler below still stores it
@@ -10,6 +10,8 @@ const PRECACHE = [
   // The app's first statement is supabase.createClient(): without this file
   // in the cache the cached app.html can't boot offline.
   '/supabase-2.117.3.min.js',
+  // Offline set alerts (iOS app). Small; the app runs without it.
+  '/native-set-alerts.js',
   '/manifest.json',
   // Self-hosted fonts (M10): the latin files, so an offline cold start draws
   // in the real fonts. latin-ext files are cached by the cache-first handler
