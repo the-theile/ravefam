@@ -11938,7 +11938,7 @@
 
   // App version shown in Settings — bump on every meaningful change and
   // keep in sync with the "version" field in package.json.
-  const APP_VERSION = '2.78.1';
+  const APP_VERSION = '2.78.2';
 
   // ===== SUPABASE INIT =====
   const SUPA_URL  = 'https://tvpgopciioqbqmjjjigh.supabase.co';
@@ -25655,6 +25655,12 @@
   // realtime append, ↓ LATEST, sending — checks this first.
   let _huddleHasNewer = false;
   let _huddleLoadingNewer = false;
+  // Stick-to-bottom: true while you're reading the live end. Kept up to date
+  // by the stream's scroll handler, so a photo or link card that finishes
+  // loading after a render (no scroll event) can't push the newest message
+  // off screen — see observeHuddleStreamSize().
+  let _huddleStickToBottom = true;
+  let _huddleStreamRO = null;
 
   // Shared upcoming festivals for a crew, one entry per festival — sibling
   // to crewNextUp(crew, socialOnly=true) (which only returns the single
@@ -26182,6 +26188,8 @@
     _huddleSearchState = null;
     _huddleSearchRoomCache = {};
     _huddleHasNewer = false;
+    _huddleStreamRO?.disconnect();
+    _huddleStickToBottom = true;
     teardownHuddleLive();
     updateCrewPresence();
     if (_huddleActiveCrewId) rerenderHuddleTilePreview(_huddleActiveCrewId);
@@ -27050,8 +27058,66 @@
     const el = document.getElementById('hd-stream');
     if (!el) return;
     el.scrollTo({ top: el.scrollHeight, behavior: smooth ? 'smooth' : 'auto' });
+    _huddleStickToBottom = true;
     const jump = document.getElementById('hd-jump');
     if (jump) jump.classList.remove('show');
+  }
+
+  // Keeps the newest message in view while the stream's content settles after
+  // a render: photos and link-card images decode, link previews fill in, the
+  // composer shrinks back after a long message. None of those fire a scroll
+  // event, so without this the list drifts and then snaps — the "jump" after
+  // sending. Re-observed on every render (the children are new nodes).
+  function observeHuddleStreamSize() {
+    const el = document.getElementById('hd-stream');
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    if (!_huddleStreamRO) {
+      _huddleStreamRO = new ResizeObserver(() => {
+        const s = document.getElementById('hd-stream');
+        if (s && _huddleStickToBottom && !_huddleHasNewer) s.scrollTop = s.scrollHeight;
+      });
+    }
+    _huddleStreamRO.disconnect();
+    _huddleStreamRO.observe(el);
+    for (const child of el.children) _huddleStreamRO.observe(child);
+  }
+
+  // Moves already-loaded <img>/<video> nodes from the old stream into freshly
+  // rendered markup, matched by src + class. A re-created lazy image has no
+  // height until it loads again, so a full re-render made every photo and
+  // link card collapse and pop back in (and restarted every GIF).
+  function reuseHuddleLoadedMedia(oldRoot, newRoot) {
+    const pool = new Map();
+    oldRoot.querySelectorAll('img, video').forEach(node => {
+      if (node.tagName === 'IMG' && !(node.complete && node.naturalWidth)) return;
+      const key = node.tagName + '|' + node.getAttribute('src') + '|' + node.className;
+      if (!pool.has(key)) pool.set(key, []);
+      pool.get(key).push(node);
+    });
+    if (!pool.size) return;
+    newRoot.querySelectorAll('img, video').forEach(node => {
+      const old = pool.get(node.tagName + '|' + node.getAttribute('src') + '|' + node.className)?.shift();
+      if (old) node.replaceWith(old);
+    });
+  }
+
+  // A just-confirmed message (temp id → real row) only changes its own bubble,
+  // so swap that row in place instead of rebuilding the whole stream. Returns
+  // false when the row isn't on screen; the caller then does a full render.
+  function swapHuddlePendingRow(tempId, m) {
+    const crew = getCrew(_huddleActiveCrewId);
+    const row = document.querySelector(`#hd-stream .hd-row[data-mid="${CSS.escape(String(tempId))}"]`);
+    if (!_huddleScreenOpen || !crew || !row) return false;
+    const tpl = document.createElement('template');
+    tpl.innerHTML = huddleRowHTML(m, crew, true).trim();
+    const fresh = tpl.content.firstElementChild;
+    if (!fresh) return false;
+    reuseHuddleLoadedMedia(row, fresh);
+    row.replaceWith(fresh);
+    const stack = fresh.closest('.hd-stack');
+    const tick = stack?.querySelector('.hd-meta .hd-tick');
+    if (tick && !stack.querySelector('.hd-bub-pending')) tick.textContent = '✓✓';
+    return true;
   }
 
   function handleHuddleStreamScroll() {
@@ -27059,6 +27125,7 @@
     if (jump && huddleAtBottom() && !_huddleHasNewer) jump.classList.remove('show');
     const el = document.getElementById('hd-stream');
     if (!el) return;
+    _huddleStickToBottom = huddleAtBottom();
     if (el.scrollTop < 40) loadOlderHuddleMessages();
     if (_huddleHasNewer && huddleAtBottom()) loadNewerHuddleMessages();
     // Reached the live end with the divider scrolled past: caught up. Only on
@@ -27096,6 +27163,7 @@
     const divider = document.getElementById('hd-unread-divider');
     if (!stream || !divider) { huddleScrollMessagesToBottom(); renderHuddleCatchup(); return; }
     stream.scrollTop += divider.getBoundingClientRect().top - stream.getBoundingClientRect().top - 44;
+    _huddleStickToBottom = huddleAtBottom();
     document.getElementById('hd-jump')?.classList.toggle('show', !huddleAtBottom());
     renderHuddleCatchup();
   }
@@ -27129,6 +27197,7 @@
     const stream = document.getElementById('hd-stream');
     const divider = document.getElementById('hd-unread-divider');
     if (!stream || !divider) return;
+    _huddleStickToBottom = false; // don't let a late image snap back mid-scroll
     stream.scrollTo({ top: stream.scrollTop + divider.getBoundingClientRect().top - stream.getBoundingClientRect().top - 44, behavior: 'smooth' });
   }
 
@@ -27179,6 +27248,7 @@
     if (!el) { showToast('That message is further back. Load earlier to find it'); return; }
     const run = el.closest('.hd-actrun-list');
     if (run && run.hidden && run.previousElementSibling) toggleHuddleActivityRun(run.previousElementSibling);
+    _huddleStickToBottom = false; // don't let a late image snap back mid-scroll
     el.scrollIntoView({ behavior: 'smooth', block: 'center' });
     _huddleHighlightId = messageId;
     el.classList.add('hd-bub-highlight');
@@ -27544,14 +27614,20 @@
     const crew = getCrew(_huddleActiveCrewId);
     const stream = document.getElementById('hd-stream');
     if (!crew || !stream) return;
-    const wasAtBottom = huddleAtBottom();
+    const wasAtBottom = huddleAtBottom() || _huddleStickToBottom;
     renderHuddleChrome();
-    stream.innerHTML = huddleStreamHTML(crew);
+    // Built off-DOM so loaded photos/GIFs carry over instead of reloading
+    // (see reuseHuddleLoadedMedia) — the full-innerHTML swap is what jumped.
+    const tpl = document.createElement('template');
+    tpl.innerHTML = huddleStreamHTML(crew);
+    reuseHuddleLoadedMedia(stream, tpl.content);
+    stream.replaceChildren(tpl.content);
     renderHuddleTyping();
     renderHuddleReplyBar();
     // Stick-to-bottom only means something when the bottom IS the live end.
     // Parked on older history after a search jump, it would fight the jump.
     if (wasAtBottom && !_huddleHasNewer) huddleScrollMessagesToBottom();
+    observeHuddleStreamSize();
     renderHuddleCatchup();
   }
 
@@ -27582,11 +27658,19 @@
       renderHuddleUI();
       return;
     }
-    if (idx >= 0) huddleMessages.splice(idx, 1, data);
+    if (idx >= 0) {
+      // The realtime echo landed first without being matched to this temp
+      // row (see subscribeHuddleRealtime): drop the temp so it isn't doubled.
+      if (huddleMessages.some(m => m.id === data.id)) { huddleMessages.splice(idx, 1); renderHuddleUI(); }
+      else {
+        huddleMessages.splice(idx, 1, data);
+        if (!swapHuddlePendingRow(tempId, data)) renderHuddleUI();
+      }
+    }
     // Switched rooms while the insert was in flight: huddleMessages now holds
     // the other room, so the sent message must not be appended to it.
-    else if (data.room_id === _huddleActiveRoomId && !huddleMessages.some(m => m.id === data.id)) huddleMessages.push(data);
-    renderHuddleUI();
+    else if (data.room_id === _huddleActiveRoomId && !huddleMessages.some(m => m.id === data.id)) { huddleMessages.push(data); renderHuddleUI(); }
+    // Otherwise the realtime echo already swapped the temp row: nothing to redraw.
     if (fields.mentions && fields.mentions.length) notifyHuddleMentions(data, fields.mentions);
     if (fields.reply_to_id) notifyHuddleActivityResponse(fields.reply_to_id, { replyId: data.id });
     markCrewQuest('hi', data.crew_id);
@@ -28667,6 +28751,18 @@
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'huddle_messages', filter: `room_id=eq.${roomId}` }, payload => {
         const row = payload.new;
         if (huddleMessages.some(m => m.id === row.id)) return;
+        // Our own message echoing back before the insert reply: take over its
+        // pending temp row in place, rather than drawing it a second time.
+        if (row.sender_id && row.sender_id === currentUser?.id) {
+          const pi = huddleMessages.findIndex(m => m._pending && m.room_id === row.room_id && m.kind === row.kind
+            && (m.body || null) === (row.body || null) && (m.media_url || null) === (row.media_url || null));
+          if (pi >= 0) {
+            const tempId = huddleMessages[pi].id;
+            huddleMessages.splice(pi, 1, row);
+            if (!swapHuddlePendingRow(tempId, row)) renderHuddleUI();
+            return;
+          }
+        }
         // Parked on older history after a search jump: appending would fake
         // adjacency across the unloaded gap. The ↓ LATEST pill reloads instead.
         if (_huddleHasNewer) {
