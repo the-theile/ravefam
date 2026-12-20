@@ -10,6 +10,8 @@
 //     DB rows, removes cards whose artists left the lineup;
 //   * no page yet (a newly approved festival with a lineup): creates a starter
 //     page from page-template.html, a hub card in index.html and a sitemap entry;
+//   * keeps each page's MusicEvent JSON-LD offers / organizer / image /
+//     eventStatus in step with the DB (pages.mjs syncEventLd);
 //   * then refreshes the hub card counts, sitemap lastmod, and runs
 //     _ops/aggregate-artists/build-artist-pages.mjs for artist pages + search.
 //
@@ -28,7 +30,7 @@ import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ROOT, LINEUP_DIR, parseCards, stageLabels, pageRows, inferredEnd, splitB2B, canonicalize } from './pages.mjs';
+import { ROOT, LINEUP_DIR, parseCards, stageLabels, pageRows, inferredEnd, splitB2B, canonicalize, syncEventLd } from './pages.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
@@ -310,6 +312,7 @@ function newPage(fest) {
   let html = tpl.replace(/\{\{([A-Z0-9_]+)\}\}/g, (m, k) => (k in vars ? vars[k] : m));
   const left = html.match(/\{\{[A-Z0-9_]+\}\}/g);
   if (left) throw new Error(`page-template.html placeholders not filled: ${left.join(', ')}`);
+  html = syncEventLd(html, fest);
   return { html, cards: cards.length, top, more, range, loc };
 }
 
@@ -406,6 +409,8 @@ for (const fest of snap.festivals || []) {
   if (existsSync(file)) {
     const before = read(file);
     const r = mergePage(before, fest);
+    const withLd = syncEventLd(r.text, fest);
+    if (withLd !== r.text) { r.text = withLd; r.changes.push('event JSON-LD (offers, organizer, image, eventStatus) updated'); }
     if (r.text !== before) {
       writes.set(file, r.text);
       writes.set(INDEX, updateHubCounts(read(INDEX), fest.slug, distinctActs(r.text) - distinctActs(before)));

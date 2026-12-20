@@ -131,3 +131,67 @@ export function festivalFiles() {
 }
 
 export const readPage = file => readFileSync(file, 'utf8');
+
+// ===== event JSON-LD =====
+// Google's Event rich results ask for offers, organizer, image and eventStatus
+// (Search Console flagged them missing, Dec 2026). The generator fills these
+// four keys in each page's MusicEvent block from DB fields only; no price,
+// currency or availability is added because the DB doesn't hold them.
+// A key the generator wrote is one compact JSON line just above "url" and is
+// rewritten on every run. A key written by hand (any other form, e.g. a real
+// promoter as organizer) is kept as is. Every other key stays as written.
+export const EVENT_LD_KEYS = ['eventStatus', 'image', 'organizer', 'offers'];
+const EVENT_IMAGE = 'https://myravefam.com/lineup-explorer/og-image.png';
+const LD_RE = /(<script type="application\/ld\+json">\s*)(\{[\s\S]*?\})(\s*<\/script>)/g;
+const ldJson = v => JSON.stringify(v).replace(/</g, '\\u003c');
+
+export function eventLdFields(fest) {
+  const out = {
+    eventStatus: fest.cancelled_at ? 'https://schema.org/EventCancelled' : 'https://schema.org/EventScheduled',
+    image: [EVENT_IMAGE],
+  };
+  // No promoter column in the DB: name the festival brand, with its official site.
+  const org = { '@type': 'Organization', name: String(fest.name || '').replace(/\s*\b(19|20)\d{2}\b/, '').trim() };
+  if (fest.official_url) org.url = fest.official_url;
+  out.organizer = org;
+  // Ticket page first, else the official site; neither -> no offers.
+  const offerUrl = fest.ticket_url || fest.official_url;
+  if (offerUrl) out.offers = { '@type': 'Offer', url: offerUrl };
+  return out;
+}
+
+// The page's MusicEvent JSON-LD object, or null.
+export function pageEventLd(text) {
+  for (const m of text.matchAll(LD_RE)) {
+    try { const o = JSON.parse(m[2]); if (o && o['@type'] === 'MusicEvent') return o; } catch { /* not ours */ }
+  }
+  return null;
+}
+
+// A top-level line the generator wrote: `  "key": <compact JSON>,`
+function generatedLine(line) {
+  const m = /^  "([A-Za-z]+)": (.*),$/.exec(line);
+  if (!m || !EVENT_LD_KEYS.includes(m[1])) return false;
+  try { return ldJson(JSON.parse(m[2])) === m[2]; } catch { return false; }
+}
+
+// Rewrites the generator's EVENT_LD_KEYS lines in the page's MusicEvent block,
+// just above its top-level "url" line. Returns the text unchanged when it can't.
+export function syncEventLd(text, fest) {
+  const fields = eventLdFields(fest);
+  return text.replace(LD_RE, (all, open, body, close) => {
+    let o;
+    try { o = JSON.parse(body); } catch { return all; }
+    if (!o || o['@type'] !== 'MusicEvent') return all;
+    const lines = body.split('\n').filter(l => !generatedLine(l));
+    let kept;
+    try { kept = JSON.parse(lines.join('\n')); } catch { return all; }
+    const at = lines.findIndex(l => /^  "url":/.test(l));
+    if (at < 0) return all;
+    const add = EVENT_LD_KEYS.filter(k => k in fields && !(k in kept)).map(k => `  "${k}": ${ldJson(fields[k])},`);
+    lines.splice(at, 0, ...add);
+    const next = lines.join('\n');
+    try { JSON.parse(next); } catch { return all; }
+    return open + next + close;
+  });
+}

@@ -19,6 +19,7 @@
 import { readFileSync, writeFileSync, readdirSync, mkdirSync, unlinkSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { pageEventLd, EVENT_LD_KEYS } from '../explorer/pages.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '../..');
@@ -145,6 +146,9 @@ for (const file of files) {
   const start = jsonField(text, 'startDate');
   const end = jsonField(text, 'endDate') || start;
   const city = [jsonField(text, 'addressLocality'), jsonField(text, 'addressRegion')].filter(Boolean).join(', ');
+  // The festival page's own offers / organizer / image / eventStatus, reused on artist pages.
+  const pageLd = pageEventLd(text) || {};
+  const eventExtra = Object.fromEntries(EVENT_LD_KEYS.filter(k => k in pageLd).map(k => [k, pageLd[k]]));
   const genreLabels = {};
   const gBody = extractBlock(text, /const GENRES\s*=\s*(\{)/);
   if (gBody) {
@@ -174,7 +178,7 @@ for (const file of files) {
       a.names.add(name.toLowerCase());
       if (g && genreLabels[g]) a.genres.add(genreLabels[g]);
       if (!a.q && parts.length === 1) a.q = field(b, 'q');
-      if (!a.fests.has(slug)) a.fests.set(slug, { slug, title, start, end, city, sets: [], b2b: parts.length > 1 ? rawName : null });
+      if (!a.fests.has(slug)) a.fests.set(slug, { slug, title, start, end, city, eventExtra, sets: [], b2b: parts.length > 1 ? rawName : null });
       const f = a.fests.get(slug);
       if (set.start || set.night || set.stage) f.sets.push(set);
     }
@@ -211,6 +215,7 @@ function page(a) {
       '@type': 'MusicEvent', name: f.title, startDate: f.start, endDate: f.end,
       url: `${ORIGIN}/lineup-explorer/${f.slug}`,
       ...(f.city ? { location: { '@type': 'Place', name: f.city, address: f.city } } : {}),
+      ...f.eventExtra,
     })),
   };
   const crumbs = {
