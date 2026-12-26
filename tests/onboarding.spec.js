@@ -3,9 +3,9 @@ const { installSupabaseStub, makeSession, seedData } = require('./helpers');
 
 const EMPTY = { festivals: [], ravers: [], crews: [], crew_members: [], raver_festivals: [], raver_festival_interest: [] };
 
-// 2.0 signup is name + handle, then the help choice. Genres moved out to the
-// Raves tab's "Find your sound" sheet and the crew step to the Crews empty
-// state, so there is no step 1 any more.
+// Signup is one screen, name + handle, then "What's your next rave?" in the
+// Add Rave sheet. Genres live in the Raves tab's "Find your sound" sheet, the
+// help level in ❔, and a second login method in Settings.
 test.describe('onboarding', () => {
   test('a brand-new user (not onboarded, no profile) sees the onboarding wizard', async ({ page }) => {
     await installSupabaseStub(page, {
@@ -39,21 +39,60 @@ test.describe('onboarding', () => {
     await expect(page.locator('#onboarding-screen .ob-genre-chip')).toHaveCount(0);
   });
 
-  test('the last step is the help choice, and choosing closes the wizard and sets the help level', async ({ page }) => {
-    await installSupabaseStub(page, {
-      session: makeSession({ user_metadata: { onboarded: false } }),
-      data: EMPTY,
-    });
+  const seedNoProfile = () => ({ ...EMPTY, festivals: seedData().festivals });
+  async function signUp(page, data, url = '/app.html') {
+    await installSupabaseStub(page, { session: makeSession({ user_metadata: { onboarded: false, guidance: null } }), data });
+    await page.goto(url);
+    await expect(page.locator('#ob-step2')).toBeVisible({ timeout: 4000 });
+    await page.fill('#ob-name-input', 'Jo');
+    await page.fill('#ob-handle-input', 'jo_raves');
+    await expect(page.locator('#ob-step2-btn')).toBeEnabled();
+    await page.click('#ob-step2-btn');
+    await expect(page.locator('#onboarding-screen')).not.toHaveClass(/show/);
+  }
+
+  test('name + handle leads to the next-rave question, then to starting a crew', async ({ page }) => {
+    await signUp(page, seedNoProfile());
+    const sheet = page.locator('#add-rave-overlay');
+    await expect(sheet).toHaveClass(/open/);
+    await expect(sheet).toContainText('What’s your next rave?');
+    await sheet.getByRole('button', { name: "I'm in" }).first().click();
+    await expect(sheet).not.toHaveClass(/open/);
+    await expect.poll(() => page.evaluate(() => window.__store.raver_festivals.length)).toBe(1);
+    await expect(page.locator('.gk-sheet').last()).toContainText('Who’s going with you?');
+    await page.locator('.gk-sheet').last().getByRole('button', { name: 'Start a crew' }).click();
+    await expect(page.locator('#modal-overlay')).toHaveClass(/open/);
+    // The empty Crews tab now asks about that rave instead of offering to find one.
+    await expect(page.locator('#crews-empty-state')).toContainText('Who’s going to Tomorrowland with you?');
+    await expect(page.locator('#crews-empty-state')).not.toContainText('Find my rave');
+  });
+
+  test('"Not sure yet" lands on an empty Crews tab with three ways in', async ({ page }) => {
+    await signUp(page, seedNoProfile());
+    await page.getByRole('button', { name: 'Not sure yet' }).click();
+    await expect(page.locator('#add-rave-overlay')).not.toHaveClass(/open/);
+    await expect(page.locator('#crews-empty-state button')).toHaveText(['Find my rave', 'Start a crew', 'Enter invite code']);
+    await expect(page.locator('.crew-search-row')).toBeHidden();
+    await expect(page.locator('#qr-fab')).toBeHidden();
+    await page.click('text=Enter invite code');
+    await expect(page.locator('#scanner-pane-code')).toBeVisible();
+  });
+
+  test('someone who came through a rave link is not asked for their next rave', async ({ page }) => {
+    const data = seedNoProfile();
+    data.festivals[0].slug = 'tomorrowland-2099';
+    await signUp(page, data, '/app.html?rave=tomorrowland-2099');
+    await expect(page.locator('#rave-focus-overlay')).toHaveClass(/open/, { timeout: 4000 });
+    await expect(page.locator('#add-rave-overlay')).not.toHaveClass(/open/);
+  });
+
+  test('a profile that already has a tag skips the wizard', async ({ page }) => {
+    await installSupabaseStub(page, { session: makeSession({ user_metadata: { onboarded: false } }), data: seedData() });
     await page.goto('/app.html');
     await page.locator('#main-app').waitFor({ state: 'visible' });
-    await expect(page.locator('#ob-step2')).toBeVisible({ timeout: 4000 });
-    await page.evaluate(() => obGoToStep(3));
-    await expect(page.locator('#ob-step3-title')).toHaveText('How much help do you want?');
-    await page.click('#ob-step3 >> text=I’ll figure it out');
+    await page.evaluate(() => showOnboarding());
     await expect(page.locator('#onboarding-screen')).not.toHaveClass(/show/);
-    expect(await page.evaluate(() => _guidance.help_level)).toBe('hints');
-    // Signup's own help choice means the 2.0 "what's new" welcome is never shown.
-    expect(await page.evaluate(() => !!_guidance.quests.welcome_2_0)).toBe(true);
+    expect(await page.evaluate(() => isOnboarding)).toBe(false);
   });
 
   // New phone-only account (no email, just created, no profile) whose verified
