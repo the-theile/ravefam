@@ -53,11 +53,16 @@ test.describe('Story 01 · Nova, invited into Bass Syndicate', () => {
     expect(await page.evaluate(() => !!_guidance.quests['hi:c1'])).toBe(true);
     await page.evaluate(() => closeHuddleScreen());
 
-    // Raves: the unlock banner and Find your sound.
+    // Raves: the unlock banner, then the raves themselves. Find your sound
+    // waits for her next tap on the tab, which is asked for, so it's free.
     await page.evaluate(() => switchTab('events'));
     await expect(page.locator('.gk-banner').last()).toContainText('+10 Unity · Raves');
+    await expect(page.locator('.nav-tab.c-raves .gk-saved-badge')).toHaveCount(1);
+    await expect(page.locator('.gk-sheet')).toHaveCount(0);
+    await page.click('.nav-tab.c-crews');
+    await page.click('.nav-tab.c-raves');
     await expect(lastSheetTitle(page)).toHaveText('Find your sound');
-    expect(await interrupts(page)).toBe(2);
+    expect(await interrupts(page)).toBe(1);
     await page.locator('.gk-sheet').last().getByRole('button', { name: 'Trance', exact: true }).click();
     await page.locator('.gk-sheet .gk-btn.primary').last().click();
     await expect.poll(() => page.evaluate(() => window.__store.ravers.find(r => r.id === 'r-you').genres)).toContain('Trance');
@@ -69,13 +74,13 @@ test.describe('Story 01 · Nova, invited into Bass Syndicate', () => {
     await expect(page.locator('.gk-sheet .gk-btn.primary').last()).toHaveText('See the Rave Plan');
     await closeSheets(page);
 
-    // The rest of the places, each with its intro, fill the day-one budget.
+    // The rest of the places, each with its intro, stay within the day-one budget.
     for (const tab of ['members', 'stats', 'checklist']) {
       await page.evaluate(t => switchTab(t), tab);
       await expect(page.locator('.gk-sheet')).toHaveCount(1);
       await closeSheets(page);
     }
-    expect(await interrupts(page)).toBe(5);
+    expect(await interrupts(page)).toBe(4);
     expect(await page.evaluate(() => gkCanInterrupt({ kind: 'intro' }))).toBe(false);
     // Asked-for things still get through.
     expect(await page.evaluate(() => gkCanInterrupt({ asked: true }))).toBe(true);
@@ -103,12 +108,18 @@ test.describe('Story 01 · Nova, invited into Bass Syndicate', () => {
 });
 
 test.describe('Story 02 · Jules, solo Lead a few days in', () => {
-  test('after day one the cap is 3: the 4th place saves its intro for later, and the hub offers Resume', async ({ page }) => {
+  test('after day one the cap is 3: the next place saves its intro for later, and the hub offers Resume', async ({ page }) => {
     const errors = collectPageErrors(page);
     const d = seedData();
     d.__rpc = { claim_realm_discovery: true };
     await bootAuthedApp(page, { sessionOver: { user_metadata: { guidance: freshGuidance(3 * DAY) } }, data: d });
-    for (const tab of ['events', 'members', 'stats']) {
+    // Raves opens on the raves: its genre picker is saved for later, unbudgeted.
+    await page.evaluate(() => switchTab('events'));
+    await expect(page.locator('.nav-tab.c-raves .gk-saved-badge')).toHaveCount(1);
+    await expect(page.locator('.gk-sheet')).toHaveCount(0);
+    expect(await interrupts(page)).toBe(0);
+    await page.evaluate(() => gkSpend()); // something else interrupted this session
+    for (const tab of ['members', 'stats']) {
       await page.evaluate(t => switchTab(t), tab);
       await expect(page.locator('.gk-sheet')).toHaveCount(1);
       await closeSheets(page);
@@ -122,7 +133,8 @@ test.describe('Story 02 · Jules, solo Lead a few days in', () => {
     await expect(page.locator('.nav-tab.c-village .gk-saved-badge')).toHaveCount(1);
     await page.evaluate(() => openAppGuide());
     await expect(page.locator('#guide-hub-root')).toContainText('SAVED FOR LATER');
-    await page.click('#guide-hub-root >> text=Resume');
+    // Raves is saved too; Village is the last one listed.
+    await page.locator('#guide-hub-root').getByText('Resume').last().click();
     await expect(lastSheetTitle(page)).toHaveText('Vendor Village');
     expect(errors).toEqual([]);
   });
