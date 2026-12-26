@@ -44,6 +44,9 @@ test.describe('onboarding', () => {
     await installSupabaseStub(page, { session: makeSession({ user_metadata: { onboarded: false, guidance: null } }), data });
     await page.goto(url);
     await expect(page.locator('#ob-step2')).toBeVisible({ timeout: 4000 });
+    // The wizard focuses the name field ~100ms after it shows. Filling sooner can
+    // have that focus land mid-fill and send the tag into the name field.
+    await expect(page.locator('#ob-name-input')).toBeFocused();
     await page.fill('#ob-name-input', 'Jo');
     await page.fill('#ob-handle-input', 'jo_raves');
     await expect(page.locator('#ob-step2-btn')).toBeEnabled();

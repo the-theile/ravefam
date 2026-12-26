@@ -6,7 +6,7 @@
 // mocked-Supabase harness (tests/helpers.js), so there's no login, no live
 // backend and no real user data. The crew is fictional; festivals are real.
 // Re-run after UI changes so the landing page keeps showing the current app:
-//   node scripts/capture-landing-screenshots.js
+//   node scripts/capture-landing-screenshots.js [crew huddle rave-plan raver stats lineup]
 // Output: screenshots/landing/*.webp (served; referenced from index.html).
 'use strict';
 
@@ -142,12 +142,31 @@ function demoData({ crewStatus = 'recruiting' } = {}) {
   };
 }
 
+const HERO_RAVE = { name: 'Ultra Miami', date: '2027-03-26', days: 3, location: 'Bayfront Park, Miami FL', color: '#00F5FF' };
+function heroData() {
+  const data = demoData();
+  Object.assign(data.festivals.find((f) => f.id === 'f-edc'), HERO_RAVE);
+  data.raver_festivals = data.raver_festivals.filter((r) => r.festival_id === 'f-edc');
+  data.crew_polls = [{
+    id: 'poll1', crew_id: 'c1', created_by: 'uid-dani', question: 'Hotel or house for Ultra?', poll_type: 'multiple',
+    options: ['House', 'Hotel'], is_anonymous: false, is_locked: false, is_pinned: false, reactions: {}, created_at: minsAgo(40), deleted_at: null,
+  }];
+  data.crew_poll_votes = ['uid-dani', 'uid-tess', 'uid-kai', 'uid-marco', 'uid-priya'].map((uid, i) => ({
+    id: `v${i}`, poll_id: 'poll1', voter_user_id: uid, vote_value: i === 3 ? 'Hotel' : 'House', created_at: minsAgo(30),
+  }));
+  return data;
+}
+
 // ===== Capture =====
+// Names on the command line limit the run: node scripts/capture-landing-screenshots.js crew
+const only = process.argv.slice(2);
+const wanted = (name) => !only.length || only.includes(name);
+
 async function clearChrome(page) {
   await page.evaluate(() => {
     if (typeof dismissGuidanceBanner === 'function') { try { dismissGuidanceBanner(); } catch (e) {} }
     const toastEl = document.getElementById('toast');
-    if (toastEl) { toastEl.innerHTML = ''; toastEl.className = 'toast'; }
+    if (toastEl) { toastEl.innerHTML = ''; toastEl.className = 'toast'; toastEl.style.display = 'none'; }
     const fabEl = document.getElementById('qr-fab');
     if (fabEl) fabEl.style.display = 'none';
   });
@@ -212,26 +231,28 @@ async function main() {
     viewport: { width: 390, height: 844 },
     deviceScaleFactor: 2,
     colorScheme: 'dark',
+    serviceWorkers: 'block', // its cached supabase-js would bypass the stub from the second page on
   });
   fs.mkdirSync(OUT_DIR, { recursive: true });
 
   try {
-    // Hero: the crew page, still in Secret.
-    await shootApp(context, {
+    // Hero: the crew page, with one rave coming up. Its date has to stay ahead
+    // of today: move HERO_RAVE on when it passes, then re-run with `crew`.
+    if (wanted('crew')) await shootApp(context, {
       name: 'crew',
-      data: demoData({ crewStatus: 'secret' }),
-      run: (p) => p.evaluate(() => openDetail('c1')),
+      data: heroData(),
+      run: (p) => p.evaluate(async () => { await openDetail('c1'); retireCrewQuests('c1'); }),
     });
 
     // Crews tab: the Huddle chat.
-    await shootApp(context, {
+    if (wanted('huddle')) await shootApp(context, {
       name: 'huddle',
       data: demoData(),
       run: (p) => p.evaluate(async () => { await openHuddle('c1'); }),
     });
 
     // Raves tab: the Rave Plan board for EDC Orlando, with tasks, roles and rides.
-    await shootApp(context, {
+    if (wanted('rave-plan')) await shootApp(context, {
       name: 'rave-plan',
       data: demoData(),
       run: (p) => p.evaluate(async (me) => {
@@ -253,7 +274,7 @@ async function main() {
     });
 
     // Ravers tab: a crewmate's profile.
-    await shootApp(context, {
+    if (wanted('raver')) await shootApp(context, {
       name: 'raver',
       data: demoData(),
       run: (p) => p.evaluate(() => { openProfile('r-dani'); setProfileTab('r-dani', 'vibe'); }),
@@ -261,7 +282,7 @@ async function main() {
     });
 
     // Stats tab.
-    await shootApp(context, {
+    if (wanted('stats')) await shootApp(context, {
       name: 'stats',
       data: demoData(),
       run: (p) => p.evaluate(() => { switchTab('stats'); loadStatsPage(); }),
@@ -270,7 +291,7 @@ async function main() {
     });
 
     // Lineup Explorer (public, signed-out) with a few picks saved.
-    {
+    if (wanted('lineup')) {
       const page = await context.newPage();
       await page.route(/^https?:\/\/(?!127\.0\.0\.1)/, (route) => route.abort());
       await page.addInitScript(() => {
