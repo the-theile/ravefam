@@ -318,6 +318,14 @@ test.describe('create crew · who is it for', () => {
 });
 
 test.describe('header avatar', () => {
+  test('a tall photo is cropped to its middle, not pushed off-center', async ({ page }) => {
+    const data = seedData();
+    data.ravers[0].avatar_url = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="300" height="500"><rect width="300" height="500"/></svg>');
+    await bootAuthedApp(page, { data });
+    const box = await page.locator('#header-me-btn img').boundingBox();
+    expect(Math.abs(box.width - box.height)).toBeLessThan(1);
+  });
+
   test('opens Settings, and Log out there still asks first', async ({ page }) => {
     await bootAuthedApp(page);
     await expect(page.locator('#logout-btn')).toHaveCount(0);
