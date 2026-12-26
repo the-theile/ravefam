@@ -320,10 +320,7 @@ function hubCard(fest, p) {
   const title = /\b(19|20)\d{2}\b/.test(fest.name) ? fest.name : `${fest.name} ${fest.date.slice(0, 4)}`;
   return `
       <a class="event-card" href="/lineup-explorer/${fest.slug}" data-date="${endDate(fest)}" role="listitem" aria-label="${esc(title)} lineup explorer">
-        <div class="event-tags">
-          <span class="event-tag">Active</span>
-          <span class="event-tag tag-growing">New</span>
-        </div>
+        <div class="event-tags"></div>
         <div class="event-name">${esc(title.toUpperCase()).replace(/ (\S+)$/, '<br>$1')}</div>
         <div class="event-meta">
           <b>${p.range}</b> · ${esc(p.loc)}<br>
