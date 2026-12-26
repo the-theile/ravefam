@@ -286,3 +286,46 @@ test.describe('crews', () => {
     expect(await spot()).toBeNull();
   });
 });
+
+test.describe('create crew · who is it for', () => {
+  async function toStep2(page) {
+    await page.evaluate(() => openModal());
+    await page.fill('#crew-name-input', 'Night Shift');
+    await page.click('#create-crew-actions-1 >> text=Next');
+  }
+
+  test('nothing is preselected, and Create waits for a choice', async ({ page }) => {
+    await bootAuthedApp(page);
+    await toStep2(page);
+    await expect(page.locator('input[name="create-crew-mode"]:checked')).toHaveCount(0);
+    await expect(page.locator('#create-crew-btn')).toBeDisabled();
+    await page.click('text=Just me for now');
+    await page.click('#create-crew-btn');
+    await expect.poll(() => page.evaluate(() => window.__store.crews.find(c => c.name === 'Night Shift')?.status)).toBe('secret');
+    await expect(page.locator('#crew-setup-overlay')).not.toHaveClass(/open/);
+  });
+
+  test('"Invite my people" starts Recruiting and opens the add-people sheet for that crew', async ({ page }) => {
+    await bootAuthedApp(page);
+    await toStep2(page);
+    await page.click('text=Invite my people');
+    await page.click('#create-crew-btn');
+    await expect(page.locator('#crew-setup-overlay')).toHaveClass(/open/);
+    await expect(page.locator('#crew-setup-content')).toContainText('Add to Night Shift');
+    await expect(page.locator('#crew-setup-content')).toContainText('Crew link');
+    expect(await page.evaluate(() => window.__store.crews.find(c => c.name === 'Night Shift').status)).toBe('recruiting');
+  });
+});
+
+test.describe('header avatar', () => {
+  test('opens Settings, and Log out there still asks first', async ({ page }) => {
+    await bootAuthedApp(page);
+    await expect(page.locator('#logout-btn')).toHaveCount(0);
+    await expect(page.locator('#header-me-btn')).toHaveText('T');
+    await page.click('#header-me-btn');
+    await expect(page.locator('#privacy-settings-overlay')).toHaveClass(/open/);
+    await page.click('#settings-logout-btn');
+    await expect(page.locator('#privacy-settings-overlay')).not.toHaveClass(/open/);
+    await expect(page.getByText('Log out?')).toBeVisible();
+  });
+});
