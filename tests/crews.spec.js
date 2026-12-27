@@ -337,3 +337,47 @@ test.describe('header avatar', () => {
     await expect(page.getByText('Log out?')).toBeVisible();
   });
 });
+
+test.describe("Today's Drop on the Crews tab", () => {
+  const isoIn = days => { const d = new Date(); d.setDate(d.getDate() + days); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  // Every rave the crew is going to starts in `start` days and lasts `length`.
+  function seedDrop(start, length = 1) {
+    const data = seedData();
+    data.festivals.forEach(f => { f.date = isoIn(start); f.days = length; });
+    data.__rpc = { daily_drop_today: { date: isoIn(0), kind: 'odd_one_out', question: 'Which artist is not on the lineup?', options: ['A', 'B', 'C', 'D'], removed: [], played: false } };
+    return data;
+  }
+  const dropIsUnderFirstCrew = page => page.evaluate(() => document.querySelector('#crew-grid .crew-card')?.nextElementSibling?.id === 'daily-drop');
+
+  for (const [name, start, length, under] of [
+    ['a rave in 7 days', 7, 1, true],
+    ['day two of a two-day rave', -1, 2, true],
+    ['a rave in 8 days', 8, 1, false],
+    ['a rave that ended yesterday', -1, 1, false],
+  ]) {
+    test(`${name}: the game is ${under ? 'under the first crew' : 'above Your Crews'}`, async ({ page }) => {
+      await bootAuthedApp(page, { data: seedDrop(start, length) });
+      await expect(page.locator('#daily-drop')).toBeVisible();
+      expect(await dropIsUnderFirstCrew(page)).toBe(under);
+      // Holds across re-renders, and there is only ever one.
+      await page.evaluate(() => { renderCrews(); renderCrews(); });
+      expect(await dropIsUnderFirstCrew(page)).toBe(under);
+      await expect(page.locator('.drop-card .drop-opt')).toHaveCount(4);
+    });
+  }
+
+  test('a crew search with no match keeps the game on the page', async ({ page }) => {
+    await bootAuthedApp(page, { data: seedDrop(3) });
+    await expect(page.locator('#daily-drop')).toBeVisible();
+    await page.fill('#crew-search', 'zzz');
+    await expect(page.locator('#crew-grid .crew-card')).toHaveCount(0);
+    await page.fill('#crew-search', '');
+    expect(await dropIsUnderFirstCrew(page)).toBe(true);
+  });
+});
+
+test('the phone bottom menu is solid', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await bootAuthedApp(page);
+  expect(await page.locator('nav').first().evaluate(el => getComputedStyle(el).backgroundColor)).toMatch(/^rgb\(/);
+});
