@@ -461,7 +461,6 @@
   .wire-live-row span:nth-child(2) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* Daily Drop card, Crews tab under the pin (renderDailyDrop) */
   .drop-card { max-width: 680px; margin-bottom: 14px; padding: 14px; border-radius: 18px; border: 1.5px solid transparent; background: linear-gradient(var(--surface), var(--surface)) padding-box, linear-gradient(120deg, var(--neon-pink), var(--neon-yellow), var(--neon-cyan)) border-box; }
-  .crew-grid > .drop-card { width: 100%; margin-bottom: 0; }  /* rave week: under the top crew (placeDailyDrop) */
   .drop-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .drop-title { font-family: 'Orbitron', 'Outfit', sans-serif; font-weight: 800; font-size: 0.74rem; letter-spacing: 0.08em; }
   .drop-head-right { display: flex; align-items: center; gap: 4px; }
@@ -11858,7 +11857,7 @@
 
   // App version shown in Settings — bump on every meaningful change and
   // keep in sync with the "version" field in package.json.
-  const APP_VERSION = '2.81.0';
+  const APP_VERSION = '2.81.1';
 
   // ===== SUPABASE INIT =====
   const SUPA_URL  = 'https://tvpgopciioqbqmjjjigh.supabase.co';
@@ -21131,13 +21130,12 @@
       card.innerHTML = crewRowHTML(crew, isOpen);
       grid.insertBefore(card, addCard);
     });
-    placeDailyDrop();
     // Update dynamic count
     const countEl = document.getElementById('crews-count');
     if (countEl) countEl.textContent = crews.length ? crews.length + ' active' : '';
     if (_huddleActivityCache === null) loadHuddleActivityCache();
     syncCrewPresenceChannels();
-    } catch(err) { console.error('[renderCrews]', err); placeDailyDrop(false); const el = document.getElementById('crew-grid'); if (el) el.innerHTML = sectionErrorHTML('crews'); }
+    } catch(err) { console.error('[renderCrews]', err); const el = document.getElementById('crew-grid'); if (el) el.innerHTML = sectionErrorHTML('crews'); }
   }
 
   // ===== HOME SCREEN COUNTDOWN =====
@@ -24386,30 +24384,6 @@
     if (!(ms > 0)) return 'New drop any minute';
     const h = Math.floor(ms / 3600000), m = Math.floor(ms % 3600000 / 60000);
     return `Next drop in ${h ? h + 'h ' : ''}${m}m`;
-  }
-
-  // Rave week = someone in one of your crews has a rave on now or starting
-  // within 7 days.
-  function isRaveWeek() {
-    return crews.some(c => crewSquad(c).some(r => raverFestivals(r).some(f => {
-      const start = daysUntil(f._d);
-      return start !== null && start <= 7 && start + Math.max(1, Number(f.days) || 1) > 0;
-    })));
-  }
-  // The game sits above Your Crews, except in rave week: then the soonest
-  // rave's crew card comes first and the game goes right under it. The crew
-  // card moves, not the game, so a re-render can't interrupt someone playing.
-  function placeDailyDrop(allowInList = true) {
-    const drop = document.getElementById('daily-drop');
-    const grid = document.getElementById('crew-grid');
-    if (!drop || !grid) return;
-    if (allowInList && crews.length && isRaveWeek()) {
-      if (drop.parentElement !== grid) grid.prepend(drop);
-      const first = grid.querySelector('.crew-card');
-      if (first) grid.insertBefore(first, drop);
-    } else if (drop.parentElement === grid) {
-      document.getElementById('wire-pin').after(drop);
-    }
   }
 
   function renderDailyDrop() {
